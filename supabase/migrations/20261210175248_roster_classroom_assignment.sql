@@ -1,0 +1,1 @@
+alter table libravoice_private.roster add column department text check (length(department) between 1 and 120), add column classroom text check (length(classroom) between 1 and 120), add column section text check (length(section) between 1 and 120);

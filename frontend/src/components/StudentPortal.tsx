@@ -44,6 +44,7 @@ export function StudentPortal({ path, books }: { path: string; books: BookItem[]
   const [password, setPassword] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [recoveryMessage, setRecoveryMessage] = useState('')
   const [mustChange, setMustChange] = useState(false)
   const [newPassword, setNewPassword] = useState('')
   const [changeMessage, setChangeMessage] = useState('')
@@ -154,7 +155,22 @@ export function StudentPortal({ path, books }: { path: string; books: BookItem[]
           <button type="submit" disabled={busy}>
             {busy ? 'Signing in…' : 'Sign in'}
           </button>
+          <button type="button" disabled={busy} onClick={async () => {
+            setRecoveryMessage('')
+            if (!username.trim().toLowerCase().endsWith('@pvpsit.ac.in')) {
+              setRecoveryMessage('Enter your institutional email above to request recovery.')
+              return
+            }
+            setBusy(true)
+            try {
+              const result = await request<{message:string}>('/api/auth/student/recover', {
+                method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({email:username})})
+              setRecoveryMessage(result.message)
+            } catch (failure) {setRecoveryMessage((failure as Error).message)}
+            finally {setBusy(false)}
+          }}>Forgot password?</button>
         </form>
+        <p role="status">{recoveryMessage}</p>
         {error && <p role="alert">{error}</p>}
       </>
     )

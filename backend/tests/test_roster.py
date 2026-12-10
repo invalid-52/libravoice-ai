@@ -1,7 +1,7 @@
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import httpx
 from fastapi import HTTPException
@@ -22,6 +22,46 @@ class RosterTests(unittest.TestCase):
 
 
 class InvitationTests(unittest.IsolatedAsyncioTestCase):
+    async def test_librarian_login_role_suspension_and_expiration(self):
+        from auth import Credentials, login, require_operator, require_admin, librarian_sessions
+        from fastapi import Response
+        db = MagicMock()
+        db.get_bind.return_value.dialect.name = "postgresql"
+        db.scalar.return_value = "test-version"
+        response = Response()
+        with patch("institutional_auth.verify_password",new=AsyncMock(return_value="test-staff-id")):
+            result = await login(Credentials(email="test@example.invalid",password="test-password"), response, db)
+        self.assertEqual(result["role"], "librarian")
+        from http.cookies import SimpleCookie
+        cookie = SimpleCookie(response.headers["set-cookie"])["lv_admin"].value
+        request = MagicMock(cookies={"lv_admin":cookie})
+        try:
+            self.assertEqual(require_operator(request,db),"librarian")
+            with self.assertRaises(HTTPException): require_admin(request)
+            db.scalar.return_value = None
+            with self.assertRaises(HTTPException): require_operator(request,db)
+            db.scalar.return_value = "test-version"
+            with patch("auth.time.monotonic",return_value=float("inf")), self.assertRaises(HTTPException):
+                require_operator(request,db)
+        finally:
+            librarian_sessions.pop(cookie,None)
+
+    async def test_recovery_sends_only_for_eligible_identity(self):
+        from institutional_auth import request_password_recovery
+        db = MagicMock()
+        db.get_bind.return_value.dialect.name = "postgresql"
+        db.scalar.side_effect = [False, True]
+        origin = "https://library.example"
+        client = AsyncMock()
+        with patch.dict("os.environ",SUPABASE_URL="https://sqcecsrcxmjyqdrsgbpm.supabase.co",
+                        SUPABASE_PUBLISHABLE_KEY="test",CORS_ORIGINS=origin,
+                        STUDENT_ACTIVATION_REDIRECT=origin+"/student/activate"), patch("institutional_auth.httpx.AsyncClient") as factory:
+            factory.return_value.__aenter__.return_value = client
+            first = await request_password_recovery(db,"test@example.invalid")
+            client.post.assert_not_awaited()
+            self.assertEqual(first,await request_password_recovery(db,"test@example.invalid"))
+            client.post.assert_awaited_once()
+
     def test_preview_allowed_and_delivery_held(self):
         from students import InvitationRequest, invite_student
         db = MagicMock()

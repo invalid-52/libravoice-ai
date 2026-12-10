@@ -8,6 +8,33 @@ from sqlalchemy.dialects.postgresql import insert
 from models import StudentAccount
 
 
+async def request_password_recovery(db, email):
+    """Request recovery for an active, verified roster identity without disclosing membership."""
+    email = email.strip().lower()
+    url = os.getenv("SUPABASE_URL", "").rstrip("/")
+    key = os.getenv("SUPABASE_PUBLISHABLE_KEY", "")
+    redirect = os.getenv("STUDENT_ACTIVATION_REDIRECT", "")
+    origins = [value.strip().rstrip("/") for value in os.getenv("CORS_ORIGINS", "").split(",")]
+    if (db.get_bind().dialect.name != "postgresql" or url != "https://sqcecsrcxmjyqdrsgbpm.supabase.co"
+            or not key or not any(origin.startswith("https://") and redirect == origin + "/student/activate"
+                                  for origin in origins)):
+        raise HTTPException(503, "Institutional recovery is awaiting configuration.")
+    eligible = db.scalar(text("select exists(select 1 from libravoice_private.roster r "
+        "join auth.users u on lower(u.email)=r.email left join libravoice_private.student_accounts s "
+        "on s.registration_number=r.registration_number where r.email=:email and r.active "
+        "and (r.auth_user_id is null or r.auth_user_id=u.id) and coalesce(s.is_active,true) "
+        "and u.invited_at is not null and u.email_confirmed_at is not null "
+        "and (u.banned_until is null or u.banned_until<=now()))"), {"email":email})
+    if eligible:
+        try:
+            async with httpx.AsyncClient(timeout=6) as client:
+                await client.post(url+"/auth/v1/recover", params={"redirect_to":redirect},
+                                  headers={"apikey":key}, json={"email":email})
+        except httpx.HTTPError:
+            pass  # The public response must not reveal which addresses reached Auth.
+    return {"message":"If the account is eligible, check the institutional inbox for a recovery link."}
+
+
 async def verify_password(email, password):
     url = os.getenv("SUPABASE_URL", "").rstrip("/")
     key = os.getenv("SUPABASE_PUBLISHABLE_KEY", "")
@@ -46,8 +73,9 @@ async def institutional_account(db, email, password):
     db.execute(insert(StudentAccount).values(registration_number=registration,
         password_salt=secrets.token_hex(16), password_hash="external", must_change_password=False,
         is_active=True).on_conflict_do_nothing(index_elements=["registration_number"]))
-    db.commit()
     account = db.scalar(select(StudentAccount).where(StudentAccount.registration_number == registration))
     if not account or not account.is_active:
+        db.rollback()
         raise HTTPException(403, "Institutional access is unavailable.")
+    db.commit()
     return account

@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from starlette.concurrency import run_in_threadpool
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import select, text
 from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.orm import Session
@@ -51,21 +51,45 @@ class InvitationRequest(BaseModel):
     confirm: bool = False
 
 
+class ClassroomAssignment(BaseModel):
+    department: str | None = Field(max_length=120)
+    classroom: str | None = Field(max_length=120)
+    section: str | None = Field(max_length=120)
+
+
+@router.put("/{registration}/classroom")
+def assign_classroom(registration: str, assignment: ClassroomAssignment, db: Session = Depends(get_db)):
+    if db.get_bind().dialect.name != "postgresql":
+        raise HTTPException(409, "Classroom assignment requires the institutional roster.")
+    values = {key:(value or "").strip() or None for key,value in assignment.model_dump().items()}
+    result = db.execute(text("update libravoice_private.roster set department=:department, "
+        "classroom=:classroom, section=:section where registration_number=:registration"),
+        {**values, "registration":registration})
+    if not result.rowcount:
+        raise HTTPException(404, "Student roster record not found.")
+    db.commit()
+    return values
+
+
 @router.post("/{registration}/invitation")
 def invite_student(registration: str, payload: InvitationRequest, db: Session = Depends(get_db)):
     if db.get_bind().dialect.name != "postgresql":
         raise HTTPException(409, "Invitations require the institutional database.")
-    row = db.execute(text("select email,active from libravoice_private.roster "
-        "where registration_number=:roll for update"), {"roll":registration}).mappings().one_or_none()
+    row = db.execute(text("select r.email,r.auth_user_id,r.active and coalesce(s.is_active,true) as active "
+        "from libravoice_private.roster r left join libravoice_private.student_accounts s "
+        "on s.registration_number=r.registration_number where r.registration_number=:roll for update of r"),
+        {"roll":registration}).mappings().one_or_none()
     if not row or not row["active"]:
         raise HTTPException(404, "An eligible roster record is required.")
     # Check before each attempt, including retries after an interrupted response.
     identity = db.execute(text("select id,invited_at,email_confirmed_at from auth.users "
         "where lower(email)=:email"), {"email":row["email"]}).mappings().one_or_none()
     if identity:
-        if not identity["invited_at"]:
+        if not identity["invited_at"] or (row.get("auth_user_id") and identity["id"] != row["auth_user_id"]):
             raise HTTPException(409, "An existing identity needs administrator review.")
         return {"state":"activated" if identity["email_confirmed_at"] else "already_invited"}
+    if row.get("auth_user_id"):
+        raise HTTPException(409, "The linked institutional identity needs administrator review.")
     if not payload.confirm:
         return {"state":"eligible"}
     if os.getenv("STUDENT_INVITATIONS_ENABLED", "false").strip().lower() != "true":
@@ -125,6 +149,7 @@ async def import_roster(request: Request, apply: bool = False, db: Session = Dep
 def list_students(db: Session = Depends(get_db)):
     if db.get_bind().dialect.name == "postgresql":
         return db.execute(text("select r.registration_number,r.active and coalesce(s.is_active,true) as is_active,"
+            "r.academic_year,r.department,r.classroom,r.section,"
             "false as must_change_password, true as institutional from libravoice_private.roster r "
             "left join libravoice_private.student_accounts s on s.registration_number=r.registration_number "
             "order by r.registration_number")).mappings().all()

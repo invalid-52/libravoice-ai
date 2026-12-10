@@ -16,10 +16,11 @@ from models import StudentAccount
 
 router = APIRouter(prefix="/api/auth")
 sessions: dict[str, float] = {}
-librarian_sessions: dict[str, tuple[float, str]] = {}
+librarian_sessions: dict[str, tuple[float, str, str]] = {}
 student_sessions: dict[str, tuple[str, float, str]] = {}
 attempts: deque[float] = deque(maxlen=25)
 student_attempts: deque[float] = deque(maxlen=25)
+recovery_attempts: deque[float] = deque(maxlen=10)
 
 DEMO_STUDENT_USERNAME = "student"
 _DEMO_STUDENT_SALT = secrets.token_bytes(16)
@@ -41,16 +42,31 @@ def require_admin(request: Request) -> None:
         raise HTTPException(401, "Sign in to access library administration.")
 
 
+def librarian_version(db, uid):
+    return db.scalar(text("select md5(u.encrypted_password) from libravoice_private.staff_access s "
+        "join auth.users u on u.id=s.auth_user_id where s.auth_user_id=:uid and s.active "
+        "and s.role='librarian' and u.email_confirmed_at is not null "
+        "and (u.banned_until is null or u.banned_until <= now())"), {"uid":uid})
+
+
 def require_operator(request: Request, db: Session = Depends(get_db)) -> str:
     token = request.cookies.get("lv_admin", "")
     if valid_session(token):
         return "administrator"
-    expiry, uid = librarian_sessions.get(token, (0, ""))
-    if expiry > time.monotonic() and db.scalar(text(
-            "select active from libravoice_private.staff_access where auth_user_id=:uid and role='librarian'"),
-            {"uid":uid}):
+    expiry, uid, version = librarian_sessions.get(token, (0, "", ""))
+    if expiry > time.monotonic() and version and version == librarian_version(db, uid):
         return "librarian"
     raise HTTPException(401, "An active staff session is required.")
+
+
+def student_version(db, account):
+    if db.get_bind().dialect.name != "postgresql":
+        return account.password_salt
+    version = db.scalar(text("select md5(u.encrypted_password) from libravoice_private.roster r "
+        "join auth.users u on u.id=r.auth_user_id where r.registration_number=:roll and r.active "
+        "and lower(u.email)=r.email and u.email_confirmed_at is not null and u.invited_at is not null "
+        "and (u.banned_until is null or u.banned_until <= now())"), {"roll":account.registration_number})
+    return account.password_salt + version if version else None
 
 
 def student_identity(request: Request, db: Session = Depends(get_db)) -> tuple[str, StudentAccount | None]:
@@ -60,14 +76,8 @@ def student_identity(request: Request, db: Session = Depends(get_db)) -> tuple[s
     if username == DEMO_STUDENT_USERNAME:
         return username, None
     account = db.get(StudentAccount, username)
-    if not account or not account.is_active or account.password_salt != salt:
+    if not account or not account.is_active or student_version(db, account) != salt:
         raise HTTPException(401, "Student sign-in required.")
-    if db.get_bind().dialect.name == "postgresql" and not db.scalar(text(
-            "select exists(select 1 from libravoice_private.roster r join auth.users u "
-            "on u.id=r.auth_user_id where r.registration_number=:roll and r.active "
-            "and lower(u.email)=r.email and u.email_confirmed_at is not null "
-            "and (u.banned_until is null or u.banned_until <= now()))"), {"roll": username}):
-        raise HTTPException(401, "Institutional access is unavailable.")
     return username, account
 
 
@@ -118,6 +128,22 @@ class Credentials(BaseModel):
     email: str | None = Field(default=None, max_length=254)
 
 
+class RecoveryRequest(BaseModel):
+    email: str = Field(min_length=3, max_length=254)
+
+
+@router.post("/student/recover", status_code=202)
+async def recover_student(data: RecoveryRequest, db: Session = Depends(get_db)):
+    from institutional_auth import request_password_recovery
+    now = time.monotonic()
+    while recovery_attempts and recovery_attempts[0] <= now - 60:
+        recovery_attempts.popleft()
+    if len(recovery_attempts) >= 10:
+        raise HTTPException(429, "Please try again in a minute.")
+    recovery_attempts.append(now)
+    return await request_password_recovery(db, data.email)
+
+
 @router.post("/login")
 async def login(data: Credentials, response: Response, db: Session = Depends(get_db)):
     now = time.monotonic()
@@ -131,19 +157,18 @@ async def login(data: Credentials, response: Response, db: Session = Depends(get
         if db.get_bind().dialect.name != "postgresql":
             raise HTTPException(503, "Institutional staff sign-in requires the institutional database.")
         uid = await verify_password(data.email.strip().lower(), data.password)
-        role = db.scalar(text("select role from libravoice_private.staff_access where auth_user_id=:uid "
-                              "and active"), {"uid":uid})
-        if role != "librarian":
+        version = librarian_version(db, uid)
+        if not version:
             raise HTTPException(403, "An active librarian account is required.")
-        for stale, (expiry, _) in list(librarian_sessions.items()):
+        for stale, (expiry, _, _) in list(librarian_sessions.items()):
             if expiry <= now:
                 librarian_sessions.pop(stale, None)
         token = secrets.token_urlsafe(32)
-        librarian_sessions[token] = (now + 3600, uid)
+        librarian_sessions[token] = (now + 3600, uid, version)
         production = os.getenv("APP_ENV") == "production"
         response.set_cookie("lv_admin", token, max_age=3600, httponly=True, secure=production,
                             samesite="none" if production else "lax", path="/")
-        return {"authenticated": True, "role":role}
+        return {"authenticated": True, "role":"librarian"}
     stored = os.getenv("ADMIN_PASSWORD_HASH", "")
     try:
         salt, digest = stored.split("$")
@@ -189,7 +214,10 @@ async def student_login(data: StudentCredentials, request: Request, response: Re
     if db.get_bind().dialect.name == "postgresql":
         from institutional_auth import institutional_account
         account = await institutional_account(db, data.username, data.password)
-        issue_student_session(request, response, account.registration_number, account.password_salt)
+        version = student_version(db, account)
+        if not version:
+            raise HTTPException(403, "Institutional access is unavailable.")
+        issue_student_session(request, response, account.registration_number, version)
         return {"authenticated": True, "username": account.registration_number,
                 "demo": False, "must_change_password": False}
     username = data.username.strip().upper()
@@ -208,10 +236,16 @@ async def student_login(data: StudentCredentials, request: Request, response: Re
 
 
 @router.get("/student/session")
-def student_session(identity=Depends(student_identity)):
+def student_session(identity=Depends(student_identity), db: Session = Depends(get_db)):
     username, account = identity
-    return {"authenticated": True, "username": username, "demo": account is None,
-            "must_change_password": bool(account and account.must_change_password)}
+    result = {"authenticated": True, "username": username, "demo": account is None,
+              "must_change_password": bool(account and account.must_change_password)}
+    if account and db.get_bind().dialect.name == "postgresql":
+        assignment = db.execute(text("select academic_year,department,classroom,section "
+            "from libravoice_private.roster where registration_number=:roll and active"),
+            {"roll":username}).mappings().one()
+        result.update(role="student", assignment=dict(assignment))
+    return result
 
 
 @router.post("/student/change-password")

@@ -2,6 +2,10 @@ import { useState } from 'react'
 import { request, useResource } from '../service'
 
 interface Student {
+  academic_year?: string
+  department?: string
+  classroom?: string
+  section?: string
   institutional?: boolean
   registration_number: string
   is_active: boolean
@@ -74,6 +78,23 @@ export function StudentManagement() {
     {!students.length && !error && <p>No student accounts are listed.</p>}
     {students.map(student => <section className="row" key={student.registration_number}>
       <strong>{student.registration_number}</strong>{' '}
+      {student.institutional && <details><summary>{student.academic_year} · {student.classroom || 'Classroom unassigned'}</summary>
+        <form onSubmit={async event => {
+          event.preventDefault()
+          const data = new FormData(event.currentTarget)
+          setBusy(true)
+          try {
+            await request('/api/admin/students/'+encodeURIComponent(student.registration_number)+'/classroom',{
+              method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(Object.fromEntries(data))})
+            setRevision(value=>value+1);setMessage('Classroom assignment saved.')
+          } catch (error) {setMessage((error as Error).message)}
+          finally {setBusy(false)}
+        }}>
+          <label>Department<input name="department" defaultValue={student.department || ''} maxLength={120}/></label>
+          <label>Classroom<input name="classroom" defaultValue={student.classroom || ''} maxLength={120}/></label>
+          <label>Section<input name="section" defaultValue={student.section || ''} maxLength={120}/></label>
+          <button disabled={busy}>Save assignment</button>
+        </form></details>}
       <span className="suggestion-status" data-status={student.is_active ? 'APPROVED' : 'REJECTED'}>
         {student.is_active ? 'Active' : 'Disabled'}
       </span>{' '}
