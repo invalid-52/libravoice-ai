@@ -1,6 +1,7 @@
 """Production startup checks and transcript retention."""
 import asyncio
 import os
+import re
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urlsplit
 from sqlalchemy import delete, select
@@ -18,7 +19,11 @@ def validate_config(origins):
     for key in ("ADMIN_PASSWORD_HASH","CORS_ORIGINS"):
         if not os.getenv(key,"").strip():
             raise RuntimeError(f"Missing production setting: {key}")
-    if any(urlsplit(origin).scheme != "https" or not urlsplit(origin).hostname or "*" in origin for origin in origins):
+    if not re.fullmatch(r"[0-9a-fA-F]{32}\$[0-9a-f]{128}", os.environ["ADMIN_PASSWORD_HASH"]):
+        raise RuntimeError("Invalid administrator password hash format.")
+    if not origins or any(urlsplit(origin).scheme != "https" or not urlsplit(origin).hostname
+                          or urlsplit(origin).username is not None or urlsplit(origin).path
+                          or urlsplit(origin).query or urlsplit(origin).fragment or "*" in origin for origin in origins):
         raise RuntimeError("CORS_ORIGINS requires exact HTTPS frontend origins.")
 
 

@@ -21,6 +21,8 @@ DEFAULT_DATABASE_URL = "sqlite:///" + Path(__file__).with_name("libravoice.db").
 def get_database_url() -> str:
     """Select storage explicitly before creating an engine or opening a connection."""
     mode = os.getenv("APP_ENV", "development").strip().lower()
+    if mode in {"production", "staging"} and os.environ["APP_ENV"] != mode:
+        raise RuntimeError("Use the exact lowercase APP_ENV name for hosted environments.")
     if mode == "test":
         folder = os.getenv("LIBRAVOICE_TEST_DIRECTORY")
         if folder:

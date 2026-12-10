@@ -1,7 +1,7 @@
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import httpx
 from fastapi import HTTPException
@@ -22,6 +22,19 @@ class RosterTests(unittest.TestCase):
 
 
 class InvitationTests(unittest.IsolatedAsyncioTestCase):
+    def test_preview_allowed_and_delivery_held(self):
+        from students import InvitationRequest, invite_student
+        db = MagicMock()
+        db.get_bind.return_value.dialect.name = "postgresql"
+        rows = db.execute.return_value.mappings.return_value.one_or_none
+        rows.side_effect = [{"active":True,"email":"test@example.invalid"}, None] * 2
+        with patch.dict("os.environ", STUDENT_INVITATIONS_ENABLED="false"), patch("students.httpx.post") as send:
+            self.assertEqual(invite_student("TEST", InvitationRequest(), db), {"state":"eligible"})
+            with self.assertRaises(HTTPException) as denied:
+                invite_student("TEST", InvitationRequest(confirm=True), db)
+            self.assertEqual(denied.exception.status_code, 409)
+            send.assert_not_called()
+
     async def test_uninvited_or_unverified_accounts_rejected(self):
         from institutional_auth import verify_password
         for invited, confirmed in [(None, "date"), ("date", None)]:

@@ -68,6 +68,8 @@ def invite_student(registration: str, payload: InvitationRequest, db: Session = 
         return {"state":"activated" if identity["email_confirmed_at"] else "already_invited"}
     if not payload.confirm:
         return {"state":"eligible"}
+    if os.getenv("STUDENT_INVITATIONS_ENABLED", "false").strip().lower() != "true":
+        raise HTTPException(409, "Student invitations are on hold.")
     url = os.getenv("SUPABASE_URL", "").rstrip("/")
     secret = os.getenv("SUPABASE_SERVICE_ROLE_KEY")
     redirect = os.getenv("STUDENT_ACTIVATION_REDIRECT")
