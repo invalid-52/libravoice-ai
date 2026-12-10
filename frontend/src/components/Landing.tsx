@@ -70,12 +70,12 @@ export default function Landing({dark,themeControl,titles,copies,branches,snapsh
           <p>Find a textbook, check available copies, and discover the exact shelf. Start with a title or a question.</p></> : <>
         <p className="institution">PVPSIT Library · Knowledge without barriers</p>
         <h1 id="lv-title">Physical libraries.<strong>Digital knowledge.</strong></h1>
-        <p>One intelligent experience. Find a book on campus, explore digital editions or ask the voice librarian.</p>
+        <p>One intelligent experience. Find a book on campus, explore digital editions or ask the voice librarian.</p></>}
         <form className="hero-search" action="/catalogue" role="search">
           <Search aria-hidden="true" size={20}/>
           <input name="q" aria-label="Search the library" placeholder="Title, author, ISBN or subject" required maxLength={160}/>
           <button type="submit">Search</button>
-        </form></>}
+        </form>
         <a className="lv-cta" href="/catalogue">Explore the catalogue <ArrowUpRight size={16}/></a>
       </div>
     </section>
