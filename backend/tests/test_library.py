@@ -37,6 +37,14 @@ class LibraryTests(unittest.TestCase):
         self.assertEqual(sum(b["total_copies"] for b in titles), 193)
         self.assertEqual(len(self.client.get("/api/branches").json()), 8)
 
+    def test_production_health_requires_connected_postgres(self):
+        with patch.dict(os.environ, APP_ENV="production"):
+            for connected, dialect, expected in [(False,"postgresql",503),(True,"sqlite",503),(True,"postgresql",200)]:
+                with self.subTest(connected=connected,dialect=dialect), patch("main.check_database_health",return_value=(connected,dialect)):
+                    response = self.client.get("/health")
+                    self.assertEqual(response.status_code, expected)
+                    self.assertEqual(response.json()["database"]["connected"], connected)
+
     def test_legacy_data_preserved(self):
         old = create_engine("sqlite://")
         with old.begin() as c:

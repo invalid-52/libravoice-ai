@@ -26,8 +26,9 @@ if os.getenv("APP_ENV") == "provisioning":
 
     @app.get("/health")
     def health():
-        return {"service":"LibraVoice","status":"awaiting_configuration","database":{"connected":False},
-                "voice_enabled":get_gemini_service().is_configured,"catalogue_source":"published_snapshot"}
+        return JSONResponse({"service":"LibraVoice","status":"awaiting_configuration","database":{"connected":False},
+                "environment":"provisioning","voice_enabled":get_gemini_service().is_configured,
+                "catalogue_source":"published_snapshot"}, status_code=503)
 
     @app.api_route("/{path:path}",methods=["GET","POST","PUT","DELETE","PATCH"])
     def unavailable(path: str):

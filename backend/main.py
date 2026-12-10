@@ -15,7 +15,7 @@ from contextlib import asynccontextmanager, suppress
 from datetime import datetime, timezone
 
 from dotenv import load_dotenv
-from fastapi import Request, Depends, FastAPI, HTTPException, Query, WebSocket, WebSocketDisconnect, status
+from fastapi import Request, Response, Depends, FastAPI, HTTPException, Query, WebSocket, WebSocketDisconnect, status
 from fastapi.middleware.cors import CORSMiddleware
 from google.genai import errors as genai_errors
 from google.genai import types as genai_types
@@ -212,15 +212,19 @@ app.add_middleware(
 
 
 @app.get("/health", response_model=HealthResponse, tags=["System"])
-async def health_check() -> HealthResponse:
+def health_check(response: Response) -> HealthResponse:
     """Return backend server, database, and Gemini configuration status."""
     db_healthy, db_dialect = check_database_health()
+    environment = os.getenv("APP_ENV", "development")
+    ready = db_healthy and (environment != "production" or db_dialect == "postgresql")
+    if not ready:
+        response.status_code = 503
     gemini_status = get_gemini_service().get_status()
 
     return HealthResponse(
-        status="ok" if db_healthy else "degraded",
+        status="ok" if ready else "degraded",
         service=os.getenv("APP_NAME", "LibraVoice"),
-        environment=os.getenv("APP_ENV", "development"),
+        environment=environment,
         timestamp=datetime.now(timezone.utc),
         database=DatabaseStatus(connected=db_healthy, dialect=db_dialect),
         gemini=GeminiStatus(
