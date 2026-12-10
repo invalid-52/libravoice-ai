@@ -116,8 +116,9 @@ export default function App() {
   const {data:books,error} = useResource<Book[]>('/api/books',api ? [] : snapshot)
   const [dark,theme]=useState(()=>localStorage.getItem('theme')==='dark')
   useEffect(()=>{document.documentElement.dataset.theme=dark?'dark':'light';localStorage.setItem('theme',dark?'dark':'light')},[dark])
+  const themeControl = <button className="theme-button" aria-label={dark?'Use light theme':'Use dark theme'} onClick={()=>theme(!dark)}>{dark?<Sun size={15}/>:<Moon size={15}/>}</button>
   let content
-  if(path==='/') return <Landing titles={books.length} copies={books.reduce((sum,b)=>sum+b.total_copies,0)} branches={new Set(books.map(b=>b.branch)).size} snapshot={!api} error={error}/>
+  if(path==='/') return <Landing themeControl={themeControl} titles={books.length} copies={books.reduce((sum,b)=>sum+b.total_copies,0)} branches={new Set(books.map(b=>b.branch)).size} snapshot={!api} error={error}/>
   if(path==='/demo') content=<DemoOperations/>
   else if(path==='/catalogue') content=<Catalogue books={books}/>
   else if(/^\/catalogue\/\d+$/.test(path)) content=<Details books={books} id={Number(path.split('/')[2])}/>
@@ -129,7 +130,7 @@ export default function App() {
   else if(['/how-it-works','/about','/help'].includes(path)) content=<Guide page={path}/>
   else content=<><h1>Page not found</h1><a href="/">Return to the library</a></>
   return <div className="lv-app"><SiteNav/><main className={path.startsWith('/admin')?'workspace-page':''}>
-    <div className="page-meta"><a href="/">Library</a><span>/</span><span>{path.split('/')[1].replaceAll('-',' ')}</span><button className="theme-button" aria-label={dark?'Use light theme':'Use dark theme'} onClick={()=>theme(!dark)}>{dark?<Sun size={15}/>:<Moon size={15}/>}</button></div>
+    <div className="page-meta"><a href="/">Library</a><span>/</span><span>{path.split('/')[1].replaceAll('-',' ')}</span>{themeControl}</div>
     {(!api&&(path.startsWith('/catalogue')||path==='/collections'))&&<p className="snapshot-note">Published catalogue snapshot · Confirm availability with the library desk.</p>}{error&&<p role="alert">{error}</p>}
     <Suspense fallback={<p>Loading…</p>}>{content}</Suspense></main><footer><a href="/"><BookOpen size={17}/> LibraVoice</a><a href="/about">About</a><a href="/help">Help</a><a href="/how-it-works">How it works</a><a href="/demo">Operations demo</a></footer></div>
 }

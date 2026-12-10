@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, type ReactNode } from 'react'
 import { ArrowUpRight, AudioLines, BookOpen, Database, Headphones, Layers, Library, Mic, Search, ShieldCheck } from 'lucide-react'
 import { SiteNav } from './SiteNav'
 import './landing.css'
@@ -58,10 +58,11 @@ function Pipeline() {
   </div>
 }
 
-interface LandingProps { titles:number; copies:number; branches:number; snapshot:boolean; error:string }
-export default function Landing({titles,copies,branches,snapshot,error}:LandingProps) {
+interface LandingProps { themeControl:ReactNode; titles:number; copies:number; branches:number; snapshot:boolean; error:string }
+export default function Landing({themeControl,titles,copies,branches,snapshot,error}:LandingProps) {
   return <div className="lv-home"><SiteNav/>
     <section className="lv-card" aria-labelledby="lv-title">
+      <div className="landing-theme">{themeControl}</div>
       <Pipeline/>
       <div className="lv-content">
         <p className="institution">PVPSIT Library · Knowledge without barriers</p>
