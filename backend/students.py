@@ -146,11 +146,18 @@ async def import_roster(request: Request, apply: bool = False, db: Session = Dep
 
 
 @router.get("")
-def list_students(db: Session = Depends(get_db)):
+def list_students(response: Response, db: Session = Depends(get_db)):
+    response.headers["Cache-Control"] = "private, no-store"
     if db.get_bind().dialect.name == "postgresql":
         return db.execute(text("select r.registration_number,r.active and coalesce(s.is_active,true) as is_active,"
-            "r.academic_year,r.department,r.classroom,r.section,"
+            "r.email,r.academic_year,r.department,r.classroom,r.section,"
+            "case when not r.active or not coalesce(s.is_active,true) then 'disabled' "
+            "when r.auth_user_id is not null and r.auth_user_id is distinct from u.id then 'needs_review' "
+            "when u.id is null then 'eligible' when u.invited_at is null then 'needs_review' "
+            "when u.banned_until > now() then 'disabled' when u.email_confirmed_at is null then 'invited' "
+            "when r.auth_user_id is null then 'awaiting_first_login' else 'active' end as activation_status,"
             "false as must_change_password, true as institutional from libravoice_private.roster r "
+            "left join auth.users u on lower(u.email)=r.email "
             "left join libravoice_private.student_accounts s on s.registration_number=r.registration_number "
             "order by r.registration_number")).mappings().all()
     accounts = db.scalars(select(StudentAccount).order_by(StudentAccount.registration_number))

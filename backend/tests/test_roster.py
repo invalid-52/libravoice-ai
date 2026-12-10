@@ -79,9 +79,26 @@ class InvitationTests(unittest.IsolatedAsyncioTestCase):
         from institutional_auth import verify_password
         for invited, confirmed in [(None, "date"), ("date", None)]:
             client = httpx.AsyncClient(transport=httpx.MockTransport(lambda req:
-                httpx.Response(200,json={"user":{"email":"example@pvpsit.ac.in",
+                httpx.Response(200,json={"user":{"id":"isolated-id","email":"example@pvpsit.ac.in",
                     "invited_at": invited, "email_confirmed_at": confirmed}})))
             with patch.dict("os.environ",SUPABASE_URL="https://example.invalid",SUPABASE_PUBLISHABLE_KEY="test"), \
                  patch("institutional_auth.httpx.AsyncClient",return_value=client), self.assertRaises(HTTPException) as exc:
-                await verify_password("example@pvpsit.ac.in", "example")
+                await verify_password("example@pvpsit.ac.in", "isolated-test-password")
             self.assertEqual(exc.exception.status_code, 403)
+
+    async def test_verified_password_grant_uses_provider_identity(self):
+        from institutional_auth import verify_password
+        def provider(request):
+            self.assertEqual(request.url.params["grant_type"], "password")
+            return httpx.Response(200,json={"user":{"id":"test-id","email":"student@example.invalid",
+                "invited_at":"verified","email_confirmed_at":"verified"}})
+        client = httpx.AsyncClient(transport=httpx.MockTransport(provider))
+        with patch.dict("os.environ",SUPABASE_URL="https://example.invalid",SUPABASE_PUBLISHABLE_KEY="test"), \
+             patch("institutional_auth.httpx.AsyncClient",return_value=client):
+            self.assertEqual(await verify_password("student@example.invalid","isolated-test-password"),"test-id")
+
+    async def test_short_classroom_password_rejected_before_provider(self):
+        from institutional_auth import verify_password
+        with patch("institutional_auth.httpx.AsyncClient") as provider, self.assertRaises(HTTPException):
+            await verify_password("student@example.invalid","short")
+        provider.assert_not_called()

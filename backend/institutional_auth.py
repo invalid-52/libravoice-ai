@@ -36,6 +36,8 @@ async def request_password_recovery(db, email):
 
 
 async def verify_password(email, password):
+    if len(password) < 12:
+        raise HTTPException(401, "An individual institutional password of at least 12 characters is required.")
     url = os.getenv("SUPABASE_URL", "").rstrip("/")
     key = os.getenv("SUPABASE_PUBLISHABLE_KEY", "")
     if not url.startswith("https://") or not key:
@@ -52,8 +54,9 @@ async def verify_password(email, password):
             user = response.json()["user"]
     except (httpx.HTTPError, ValueError, KeyError, TypeError):
         raise HTTPException(503, "Institutional sign-in is unavailable.") from None
-    if not (user.get("email_confirmed_at") and user.get("invited_at") and
-            user.get("email", "").casefold() == email):
+    if not (isinstance(user, dict) and isinstance(user.get("id"), str) and user["id"]
+            and user.get("email_confirmed_at") and user.get("invited_at")
+            and isinstance(user.get("email"), str) and user["email"].casefold() == email):
         raise HTTPException(403, "An activated institutional invitation is required.")
     return user["id"]
 

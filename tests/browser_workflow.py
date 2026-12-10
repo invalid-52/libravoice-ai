@@ -22,6 +22,8 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as work:
     api = "http://127.0.0.1:18641"
     site = "http://127.0.0.1:18642"
     env = dict(os.environ, LIBRAVOICE_TEST_DIRECTORY=work,
+               VITE_SUPABASE_URL=site, VITE_SUPABASE_PUBLISHABLE_KEY="isolated-test",
+               VITE_PUBLIC_CATALOGUE_ONLY="false",
                ADMIN_PASSWORD_HASH=salt.hex()+"$"+digest, CORS_ORIGINS=site, APP_ENV="test",
                GEMINI_API_KEY="", VITE_API_BASE_URL=api, STUDENT_INITIAL_PASSWORD=temporary_password)
     # The backend suite verifies the full roster. Two accounts are sufficient here.
@@ -56,6 +58,22 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as work:
             page.set_default_timeout(10000)
             errors=[]
             page.on("pageerror",lambda exc: errors.append(str(exc)))
+            for flow in ("invite", "recovery"):
+                updates = []
+                def simulate_auth(route):
+                    updates.append(route.request.method == "PUT"
+                        and route.request.headers.get("authorization") == "Bearer isolated-token"
+                        and route.request.post_data_json == {"password":student_password})
+                    route.fulfill(status=200,content_type="application/json",body="{}")
+                page.route("**/auth/v1/user", simulate_auth)
+                page.goto(site+"/student/activate#access_token=isolated-token&type="+flow)
+                field = page.get_by_label("New password")
+                field.fill(student_password)
+                assert "#" not in page.url
+                page.get_by_role("button",name="Set password").click()
+                page.wait_for_url("**/student/login")
+                assert updates == [True]
+                page.unroute("**/auth/v1/user", simulate_auth)
             page.goto(site+"/admin/books")
             page.wait_for_url("**/admin/login")
             page.get_by_label("Administrator password").fill(password)

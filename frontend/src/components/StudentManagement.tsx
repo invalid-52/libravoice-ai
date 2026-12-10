@@ -2,6 +2,8 @@ import { useState } from 'react'
 import { request, useResource } from '../service'
 
 interface Student {
+  email?: string
+  activation_status?: string
   academic_year?: string
   department?: string
   classroom?: string
@@ -76,8 +78,10 @@ export function StudentManagement() {
       <button type="button" onClick={() => setTemporary(undefined)}>Hide password</button>
     </section>}
     {!students.length && !error && <p>No student accounts are listed.</p>}
+    {students.some(student=>student.institutional) && <p>{students.filter(student=>student.activation_status==='eligible').length} roster members eligible for an individual invitation.</p>}
     {students.map(student => <section className="row" key={student.registration_number}>
       <strong>{student.registration_number}</strong>{' '}
+      {student.institutional && <p>{student.email} · {student.activation_status?.replaceAll('_',' ')}</p>}
       {student.institutional && <details><summary>{student.academic_year} · {student.classroom || 'Classroom unassigned'}</summary>
         <form onSubmit={async event => {
           event.preventDefault()
