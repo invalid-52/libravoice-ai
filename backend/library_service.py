@@ -6,7 +6,8 @@ database logic remains decoupled from API routing and AI orchestration.
 
 from typing import Any
 
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
+from isbn import isbn_forms
 from sqlalchemy.orm import Session, selectinload
 
 from models import Book, BookCopy, LibraryInformation
@@ -157,6 +158,12 @@ def search_books_in_db(
     stmt = select(Book).options(selectinload(Book.copies))
     if norm_branch:
         stmt = stmt.where(Book.branch == norm_branch)
+
+    identifiers = isbn_forms(cleaned)
+    if identifiers:
+        normalized = func.upper(func.replace(func.replace(Book.isbn, "-", ""), " ", ""))
+        return [_serialize_book_summary(book) for book in db.scalars(
+            stmt.where(normalized.in_(identifiers)).order_by(Book.title))]
 
     for term in terms:
         like_term = f"%{term}%"

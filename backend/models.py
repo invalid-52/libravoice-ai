@@ -151,6 +151,7 @@ class BookSuggestion(Base):
     """A student's request for the library to consider purchasing a title."""
 
     __tablename__ = "book_suggestions"
+    history: Mapped[list["SuggestionEvent"]] = relationship(lazy="selectin", order_by="SuggestionEvent.id")
     details: Mapped["SuggestionDetails | None"] = relationship(lazy="selectin")
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
@@ -165,6 +166,15 @@ class BookSuggestion(Base):
     admin_note: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utc_now, index=True, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utc_now, nullable=False)
+
+
+class SuggestionEvent(Base):
+    __tablename__ = "suggestion_events"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    suggestion_id: Mapped[int] = mapped_column(ForeignKey("book_suggestions.id"), index=True)
+    status: Mapped[str] = mapped_column(String(24))
+    note: Mapped[str | None] = mapped_column(Text)
+    occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utc_now)
 
 
 class SuggestionDetails(Base):

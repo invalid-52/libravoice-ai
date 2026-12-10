@@ -1,3 +1,4 @@
+import { matchesCatalogue } from '../catalogueSearch'
 import { lazy, Suspense, useEffect, useState, type FormEvent } from 'react'
 import { ArrowRight, BookOpen, CalendarCheck, BookPlus, KeyRound, LogOut, Mic, MessageSquare } from 'lucide-react'
 import { api, request, studentLinks, useResource } from '../service'
@@ -343,10 +344,7 @@ function StudentCatalogueView({ books, registered }: { books: BookItem[]; regist
   const filtered = books.filter(
     (b) =>
       (!branch || b.branch === branch) &&
-      [String(b.id), b.title, b.author, b.category, b.branch]
-        .join(' ')
-        .toLowerCase()
-        .includes(query.toLowerCase().trim()),
+      matchesCatalogue(b, query),
   )
 
   const reserveBook = async (book: BookItem) => {
@@ -372,11 +370,11 @@ function StudentCatalogueView({ books, registered }: { books: BookItem[]; regist
   return (
     <>
       <h2>Explore catalogue &amp; reserve</h2>
-      <DigitalDiscovery query={query} />
+      <DigitalDiscovery query={query} canSave={registered} />
       <div className="filters">
         <input
           aria-label="Search books"
-          placeholder="Search by title, author, ID, or branch…"
+          placeholder="Search by title, author, ISBN, or branch…"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />
@@ -495,6 +493,7 @@ function StudentReservationsView() {
 
 
 interface StudentSuggestion {
+  history: {status:string; note:string|null; at:string}[]
   id: number
   title: string
   author: string
@@ -568,6 +567,14 @@ function StudentSuggestionsView() {
       <strong>{item.title}</strong> · {item.author}{item.publisher && ' · ' + item.publisher}{' '}
       <span className="suggestion-status" data-status={item.status}>{item.status.replaceAll('_', ' ')}</span>
       {item.admin_note && <p>Library note: {item.admin_note}</p>}
+      {item.history?.length > 0 && <details><summary>Review history</summary><ol>
+        {item.history.map((entry,i)=><li key={i}>{new Date(entry.at).toLocaleString()} · {entry.status.replaceAll('_',' ')} {entry.note}</li>)}
+      </ol></details>}
+      {item.status==='PENDING' && <button onClick={async ()=>{
+        if (!window.confirm('Withdraw this pending suggestion?')) return
+        try {await request('/api/student/suggestions/'+item.id+'/withdraw',{method:'POST'});setRevision(n=>n+1)}
+        catch (err) {setMessage((err as Error).message)}
+      }}>Withdraw suggestion</button>}
     </div>)}
   </>
 }

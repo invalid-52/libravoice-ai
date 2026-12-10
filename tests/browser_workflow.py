@@ -97,6 +97,14 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as work:
             student.get_by_label("New password").fill(student_password)
             student.get_by_role("button", name="Update password").click()
             student.wait_for_url("**/student/dashboard")
+            for route, label in [("/catalogue","Search catalogue"),("/student/catalogue","Search books")]:
+                student.goto(site+route)
+                for identifier in ("ISBN-13: 978-0-13-461099-3","0134610997"):
+                    student.get_by_label(label,exact=True).fill(identifier)
+                    target = ".shelves a" if route == "/catalogue" else ".staff-body .row"
+                    expect(student.locator(target)).to_have_count(1)
+                    expect(student.locator(target)).to_contain_text("Artificial Intelligence: A Modern Approach")
+            student.goto(site+"/student/dashboard")
             student.get_by_role("link", name="Open suggestion box").click()
             for label, value in {
                 "Book title": "Browser suggestion",
@@ -111,6 +119,8 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as work:
             page.goto(site + "/admin/overview")
             expect(page.get_by_text("1 awaiting review", exact=True)).to_be_visible()
             page.get_by_role("link", name="Review suggestions").click()
+            page.get_by_text("Acquisition demand",exact=True).click()
+            expect(page.get_by_text("1 students · 1 requests",exact=False)).to_be_visible()
             suggestion = page.locator(".row").filter(has_text="Browser suggestion")
             suggestion.get_by_role("button", name="Approve").click()
             expect(suggestion.get_by_text("APPROVED", exact=True)).to_be_visible()
@@ -120,6 +130,8 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as work:
             expect(page.get_by_text("No suggestions match this view.")).to_be_visible()
             student.reload()
             expect(student.get_by_text("ORDERED", exact=True)).to_be_visible()
+            student.get_by_text("Review history",exact=True).click()
+            expect(student.locator(".row details li")).to_have_count(3)
             page.goto(site + "/admin/students")
             expect(page.get_by_text("TESTROLL02", exact=True)).to_be_visible()
             student.close()

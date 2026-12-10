@@ -1,3 +1,4 @@
+import { matchesCatalogue } from './catalogueSearch'
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { AudioLines, ArrowUpRight, BookOpen, KeyRound, MapPin, MessageSquare, Mic, Moon, Sun, Search } from 'lucide-react'
 import { DemoOperations } from './components/Operations'
@@ -44,9 +45,9 @@ function Catalogue({ books }: {books: Book[]}) {
   })
   const recent = recentIds.map(id=>books.find(b=>b.id===id)).filter((b): b is Book=>Boolean(b))
   const filtered = books.filter(b => (!branch || b.branch === branch) && (!author || b.author===author) && (!category || b.category===category) && (!available || b.available_copies > 0) &&
-    [String(b.id),b.title,b.author,b.category,b.branch].join(' ').toLowerCase().includes(query.toLowerCase().trim()))
+    matchesCatalogue(b, query))
     .sort((a,b) => order === 'author' ? a.author.localeCompare(b.author) : order === 'department' ? a.branch.localeCompare(b.branch) || a.title.localeCompare(b.title) : order === 'available' ? b.available_copies - a.available_copies || a.title.localeCompare(b.title) : a.title.localeCompare(b.title))
-  return <><div className="page-heading"><h1>The catalogue</h1><p>Search textbooks across the academic branches and locate a physical copy.</p></div><div className="filters"><label className="catalogue-search"><Search size={20}/><input aria-label="Search catalogue" placeholder="Search title, author, book ID, or subject" value={query} onChange={e=>{search(e.target.value);paginate(0)}}/></label>
+  return <><div className="page-heading"><h1>The catalogue</h1><p>Search textbooks across the academic branches and locate a physical copy.</p></div><div className="filters"><label className="catalogue-search"><Search size={20}/><input aria-label="Search catalogue" placeholder="Search title, author, ISBN, or subject" value={query} onChange={e=>{search(e.target.value);paginate(0)}}/></label>
     <select aria-label="Branch" value={branch} onChange={e=>{selectBranch(e.target.value);paginate(0)}}><option value="">All branches</option>{branches.map(b=><option key={b}>{b}</option>)}</select>
     <select aria-label="Sort by" value={order} onChange={e=>{sort(e.target.value);paginate(0)}}><option value="title">Title A–Z</option><option value="author">Author A–Z</option><option value="department">Department / Branch</option><option value="available">Available copies</option></select>
     <select aria-label="Author" value={author} onChange={e=>{setAuthor(e.target.value);paginate(0)}}><option value="">All authors</option>{[...new Set(books.map(b=>b.author))].sort().map(a=><option key={a}>{a}</option>)}</select>
@@ -114,11 +115,11 @@ function Admin({ books }: { books: Book[] }) {
 
 export default function App() {
   const {data:books,error} = useResource<Book[]>('/api/books',api ? [] : snapshot)
-  const [dark,theme]=useState(()=>localStorage.getItem('theme')==='dark')
+  const [dark,theme]=useState(()=>localStorage.getItem('theme')!=='light')
   useEffect(()=>{document.documentElement.dataset.theme=dark?'dark':'light';localStorage.setItem('theme',dark?'dark':'light')},[dark])
   const themeControl = <button className="theme-button" aria-label={dark?'Use light theme':'Use dark theme'} onClick={()=>theme(!dark)}>{dark?<Sun size={15}/>:<Moon size={15}/>}</button>
   let content
-  if(path==='/') return <Landing themeControl={themeControl} titles={books.length} copies={books.reduce((sum,b)=>sum+b.total_copies,0)} branches={new Set(books.map(b=>b.branch)).size} snapshot={!api} error={error}/>
+  if(path==='/') return <Landing dark={dark} themeControl={themeControl} titles={books.length} copies={books.reduce((sum,b)=>sum+b.total_copies,0)} branches={new Set(books.map(b=>b.branch)).size} snapshot={!api} error={error}/>
   if(path==='/demo') content=<DemoOperations/>
   else if(path==='/catalogue') content=<Catalogue books={books}/>
   else if(/^\/catalogue\/\d+$/.test(path)) content=<Details books={books} id={Number(path.split('/')[2])}/>

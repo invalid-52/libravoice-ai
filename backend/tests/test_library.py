@@ -104,14 +104,21 @@ class LibraryTests(unittest.TestCase):
         self.assertEqual(other.post(change, json={"current_password": temporary,
                                                  "new_password": permanent}).status_code, 200)
         self.assertEqual(other.get(suggestions).json(), [])
+        second = other.post(suggestions, json=proposal).json()
+        self.assertEqual(student.post(f"{suggestions}/{second['id']}/withdraw").status_code, 404)
 
         salt = os.urandom(16)
         admin_password = "temporary-test-admin"
         with patch.dict(os.environ, ADMIN_PASSWORD_HASH=salt.hex()+"$"+hash_password(admin_password,salt)):
             self.assertEqual(admin.post("/api/auth/login", json={"password": admin_password}).status_code, 200)
         self.assertEqual(len(admin.get("/api/admin/students").json()), 2)
+        demand = admin.get("/api/admin/acquisitions/demand").json()
+        self.assertEqual((demand[0]["requests"],demand[0]["students"]), (2,2))
+        withdrawn = other.post(f"{suggestions}/{second['id']}/withdraw").json()
+        self.assertEqual([entry["status"] for entry in withdrawn["history"]], ["PENDING","WITHDRAWN"])
+        self.assertEqual(admin.get("/api/admin/acquisitions/demand").json()[0]["students"], 1)
         admin_suggestions = "/api/admin/suggestions"
-        self.assertEqual(admin.get(admin_suggestions).json()[0]["registration_number"], "TESTROLL01")
+        self.assertTrue(any(row["registration_number"] == "TESTROLL01" for row in admin.get(admin_suggestions).json()))
         for status in ("APPROVED", "ORDERED", "ADDED", "REJECTED"):
             response = admin.patch(f"{admin_suggestions}/{item['id']}",
                                    json={"status": status, "admin_note": "Reviewed by the library."})
@@ -119,6 +126,21 @@ class LibraryTests(unittest.TestCase):
             self.assertEqual(student.get(suggestions).json()[0]["status"], status)
 
         book_url = "/api/student/bookmarks/1"
+        reading = "/api/student/reading"
+        resource = {"title":"Fixture volume","url":"https://openlibrary.org/works/OL1W"}
+        for _ in range(2):
+            self.assertEqual(student.post(reading,json=resource).status_code,200)
+        entries = student.get(reading).json()
+        self.assertEqual(len(entries),1)
+        entry = f"{reading}/{entries[0]['id']}"
+        note = {"collection":"Course texts","status":"Reading","notes":"Private fixture note"}
+        self.assertEqual(student.patch(entry,json=note).status_code,200)
+        self.assertEqual(student.get(reading).json()[0]["notes"],note["notes"])
+        self.assertEqual(other.get(reading).json(),[])
+        self.assertEqual(other.patch(entry,json=note).status_code,404)
+        self.assertEqual(other.delete(entry).status_code,404)
+        self.assertEqual(student.delete(entry).status_code,200)
+        self.assertEqual(student.post(reading,json={**resource,"url":"https://example.invalid"}).status_code,422)
         reservation = student.post("/api/student/reservations", json={"book_id":1})
         self.assertEqual(reservation.status_code, 201, reservation.text)
         route = "/api/admin/reservations/" + reservation.json()["reservation_id"]

@@ -33,7 +33,7 @@
 .hero-search input {min-width:0; flex:1; border:0; color:#152033; background:transparent; font:inherit}
 .hero-search button {background:#4f46b9; color:white; padding:.75rem 1rem; border:0; border-radius:.6rem; cursor:pointer}
 @media (max-width:480px) {
-  .lv-home .lv-card {padding:3rem .8rem; min-height:30rem}
+  :root:not([data-theme="dark"]) .lv-home .lv-card {padding:3rem .8rem; min-height:30rem}
   .hero-search {gap:.35rem; padding-left:.5rem}
 }
 

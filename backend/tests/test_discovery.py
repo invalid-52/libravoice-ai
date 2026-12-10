@@ -6,8 +6,14 @@ import httpx
 
 
 class DiscoveryTests(unittest.IsolatedAsyncioTestCase):
+    def test_isbn_formats_and_checksums(self):
+        from isbn import isbn_forms
+        expected = ("9780134610993", "0134610997")
+        self.assertEqual(isbn_forms("ISBN-13: 978-0-13-461099-3"), expected)
+        self.assertEqual(isbn_forms("0-13-461099-7"), expected)
+        self.assertEqual(isbn_forms("9780134610994"), ())
     async def asyncSetUp(self):
-        import discovery
+        import digital_sources as discovery
         self.discovery = discovery
         self.discovery.cache.clear()
 

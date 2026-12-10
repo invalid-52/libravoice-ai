@@ -7,7 +7,9 @@ data.pdf
 backups
 private
 imports
-backend
+backend/*
+!backend/digital_sources.py
+!backend/isbn.py
 tests
 .git
 .local-uv-cache

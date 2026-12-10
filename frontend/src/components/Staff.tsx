@@ -117,6 +117,8 @@ interface StaffSuggestion {
 
 function BookSuggestions() {
   const [revision, setRevision] = useState(0)
+  const demand = useResource<{title:string;author:string;students:number;requests:number}[]>(
+    '/api/admin/acquisitions/demand?r='+revision, [])
   const [statusFilter, setStatusFilter] = useState('ALL')
   const [notes, setNotes] = useState<Record<number, string>>({})
   const [message, setMessage] = useState('')
@@ -146,6 +148,11 @@ function BookSuggestions() {
 
   return <>
     <h2>Student book suggestions</h2>
+    <details><summary>Acquisition demand</summary>
+      {demand.error && <p role="alert">{demand.error}</p>}
+      {!demand.error && !demand.data.length && <p>No open acquisition requests.</p>}
+      {demand.data.map((row,i)=><p key={i}>{row.title} · {row.author} · {row.students} students · {row.requests} requests</p>)}
+    </details>
     <label htmlFor="suggestion-status-filter">Status</label>
     <select id="suggestion-status-filter" value={statusFilter} onChange={event => setStatusFilter(event.target.value)}>
       <option value="ALL">All suggestions</option>

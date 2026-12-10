@@ -7,7 +7,8 @@ from sqlalchemy.orm import Session
 from sqlalchemy import select
 from auth import require_operator, require_registered_student
 from database import get_db
-from models import BookSuggestion, SuggestionDetails
+from models import BookSuggestion, SuggestionDetails, SuggestionEvent
+from isbn import isbn_forms
 from workspace import Notification
 
 student_router = APIRouter(prefix="/api/student", tags=["Student suggestions"])
@@ -41,6 +42,7 @@ def serialize(item: BookSuggestion):
             "title": item.title, "author": item.author, "publisher": item.publisher,
             "reason": item.reason, "status": item.status, "admin_note": item.admin_note,
             "created_at": item.created_at, "updated_at": item.updated_at,
+            "history":[{"status":e.status, "note":e.note, "at":e.occurred_at} for e in item.history],
             "category": item.details.category if item.details else "New book",
             "fields": item.details.fields if item.details else {}}
 
@@ -59,6 +61,7 @@ def create_suggestion(payload: SuggestionCreate, student: str = Depends(require_
     item.details = SuggestionDetails(category=payload.category, fields=payload.model_dump(
         exclude={"category","title","author","publisher","reason"}, exclude_none=True))
     db.flush()
+    db.add(SuggestionEvent(suggestion_id=item.id,status="PENDING"))
     db.add(Notification(suggestion_id=item.id,message=f"Submitted: {item.title}"))
     db.commit()
     db.refresh(item)
@@ -73,9 +76,12 @@ def all_suggestions(status_filter: str | None = Query(default=None, alias="statu
 
 @admin_router.patch("/suggestions/{suggestion_id}", dependencies=[Depends(require_operator)])
 def update_suggestion(suggestion_id: int, payload: SuggestionDecision, db: Session = Depends(get_db)):
-    item = db.get(BookSuggestion, suggestion_id)
+    item = db.get(BookSuggestion, suggestion_id, with_for_update=True)
     if not item: raise HTTPException(404, "Suggestion not found.")
+    if item.status == "WITHDRAWN":
+        raise HTTPException(409, "The student withdrew this suggestion.")
     if item.status != payload.status or item.admin_note != payload.admin_note:
+        db.add(SuggestionEvent(suggestion_id=item.id,status=payload.status,note=payload.admin_note))
         db.add(Notification(suggestion_id=item.id, message=f'{item.title}: {payload.status.replace("_", " ").lower()}'))
     item.status = payload.status
     item.admin_note = payload.admin_note
@@ -83,3 +89,38 @@ def update_suggestion(suggestion_id: int, payload: SuggestionDecision, db: Sessi
     db.commit()
     db.refresh(item)
     return serialize(item)
+
+
+@student_router.post("/suggestions/{suggestion_id}/withdraw")
+def withdraw(suggestion_id:int, student=Depends(require_registered_student), db:Session=Depends(get_db)):
+    item = db.scalar(select(BookSuggestion).where(BookSuggestion.id==suggestion_id,
+                     BookSuggestion.registration_number==student).with_for_update())
+    if not item:
+        raise HTTPException(404, "Suggestion not found.")
+    if item.status != "PENDING":
+        raise HTTPException(409, "Only pending suggestions can be withdrawn.")
+    item.status = "WITHDRAWN"
+    item.updated_at = datetime.now(timezone.utc)
+    db.add(SuggestionEvent(suggestion_id=item.id,status=item.status))
+    db.commit()
+    return serialize(item)
+
+
+@admin_router.get("/acquisitions/demand", dependencies=[Depends(require_operator)])
+def acquisition_demand(db:Session=Depends(get_db)):
+    groups = {}
+    for item in db.scalars(select(BookSuggestion).where(
+            BookSuggestion.status.not_in(["WITHDRAWN","REJECTED","ADDED"])).order_by(BookSuggestion.id)):
+        details = item.details
+        if details and details.category not in {"New book","Additional copies","New edition",
+                "Digital resource","Academic textbook","Research resource"}:
+            continue
+        fields = details.fields if details else {}
+        ids = isbn_forms(fields.get("isbn") or "")
+        key = ids[:1] or tuple(" ".join(str(s or "").casefold().split()) for s in
+                                (item.title,item.author,fields.get("edition")))
+        group = groups.setdefault(key, {"title":item.title,"author":item.author,"students":set(),"requests":0})
+        group["students"].add(item.registration_number)
+        group["requests"] += 1
+    rows = [{**value,"students":len(value["students"])} for value in groups.values()]
+    return sorted(rows,key=lambda row:(-row["students"],row["title"].casefold()))
