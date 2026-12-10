@@ -113,6 +113,10 @@ class LibraryTests(unittest.TestCase):
                                                  "new_password": permanent}).status_code, 200)
         self.assertEqual(other.get(suggestions).json(), [])
         second = other.post(suggestions, json=proposal).json()
+        correction = {"title":second["title"],"reason":"Please add this title for the reading group."}
+        endpoint = f"{suggestions}/{second['id']}"
+        self.assertEqual(student.patch(endpoint,json=correction).status_code,404)
+        self.assertEqual(other.patch(endpoint,json=correction).json()["reason"],correction["reason"])
         self.assertEqual(student.post(f"{suggestions}/{second['id']}/withdraw").status_code, 404)
 
         salt = os.urandom(16)
@@ -123,7 +127,8 @@ class LibraryTests(unittest.TestCase):
         demand = admin.get("/api/admin/acquisitions/demand").json()
         self.assertEqual((demand[0]["requests"],demand[0]["students"]), (2,2))
         withdrawn = other.post(f"{suggestions}/{second['id']}/withdraw").json()
-        self.assertEqual([entry["status"] for entry in withdrawn["history"]], ["PENDING","WITHDRAWN"])
+        self.assertEqual([entry["status"] for entry in withdrawn["history"]], ["PENDING","PENDING","WITHDRAWN"])
+        self.assertEqual(other.patch(endpoint,json=correction).status_code,409)
         self.assertEqual(admin.get("/api/admin/acquisitions/demand").json()[0]["students"], 1)
         admin_suggestions = "/api/admin/suggestions"
         self.assertTrue(any(row["registration_number"] == "TESTROLL01" for row in admin.get(admin_suggestions).json()))

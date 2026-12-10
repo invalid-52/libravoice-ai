@@ -509,6 +509,7 @@ function StudentReservationsView() {
 
 
 interface StudentSuggestion {
+  reason: string
   history: {status:string; note:string|null; at:string}[]
   id: number
   title: string
@@ -583,6 +584,22 @@ function StudentSuggestionsView() {
       <strong>{item.title}</strong> · {item.author}{item.publisher && ' · ' + item.publisher}{' '}
       <span className="suggestion-status" data-status={item.status}>{item.status.replaceAll('_', ' ')}</span>
       {item.admin_note && <p>Library note: {item.admin_note}</p>}
+      {item.status==='PENDING' && <details><summary>Edit request</summary>
+        <form onSubmit={async event=>{
+          event.preventDefault()
+          const form=event.currentTarget
+          setSubmitting(true)
+          try {
+            await request('/api/student/suggestions/'+item.id,{method:'PATCH',headers:{'Content-Type':'application/json'},
+              body:JSON.stringify(Object.fromEntries(new FormData(form)))})
+            setRevision(n=>n+1);setMessage('Request updated.')
+          } catch (err) {setMessage((err as Error).message)}
+          finally {setSubmitting(false)}
+        }}>
+          <label>Request title<input name="title" required minLength={2} maxLength={255} defaultValue={item.title}/></label>
+          <label>Request details<textarea name="reason" required minLength={10} maxLength={2000} defaultValue={item.reason}/></label>
+          <button disabled={submitting}>Save request</button>
+        </form></details>}
       {item.history?.length > 0 && <details><summary>Review history</summary><ol>
         {item.history.map((entry,i)=><li key={i}>{new Date(entry.at).toLocaleString()} · {entry.status.replaceAll('_',' ')} {entry.note}</li>)}
       </ol></details>}

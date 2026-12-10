@@ -37,6 +37,12 @@ class SuggestionDecision(BaseModel):
     admin_note: str | None = Field(default=None, max_length=2000)
 
 
+class SuggestionCorrection(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
+    title: str = Field(min_length=2, max_length=255)
+    reason: str = Field(min_length=10, max_length=2000)
+
+
 def serialize(item: BookSuggestion):
     return {"id": item.id, "registration_number": item.registration_number,
             "title": item.title, "author": item.author, "publisher": item.publisher,
@@ -88,6 +94,23 @@ def update_suggestion(suggestion_id: int, payload: SuggestionDecision, db: Sessi
     item.updated_at = datetime.now(timezone.utc)
     db.commit()
     db.refresh(item)
+    return serialize(item)
+
+
+@student_router.patch("/suggestions/{suggestion_id}")
+def correct_suggestion(suggestion_id: int, payload: SuggestionCorrection,
+                       student=Depends(require_registered_student), db: Session=Depends(get_db)):
+    item = db.scalar(select(BookSuggestion).where(BookSuggestion.id == suggestion_id,
+                     BookSuggestion.registration_number == student).with_for_update())
+    if item is None:
+        raise HTTPException(404, "Suggestion not found.")
+    if item.status != "PENDING":
+        raise HTTPException(409, "Only pending suggestions can be edited.")
+    if (item.title, item.reason) != (payload.title, payload.reason):
+        item.title, item.reason = payload.title, payload.reason
+        item.updated_at = datetime.now(timezone.utc)
+        db.add(SuggestionEvent(suggestion_id=item.id,status=item.status,note="Edited by student."))
+        db.commit()
     return serialize(item)
 
 
