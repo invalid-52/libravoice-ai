@@ -12,14 +12,16 @@ if os.getenv("APP_ENV") == "provisioning":
     from limits import run_voice
     from main import browser_voice_session
 
-    public_origin = "https://libravoice.vercel.app"
+    from settings import validate_https_origins
+    origins = [value.strip().rstrip("/") for value in os.getenv("CORS_ORIGINS", "").split(",") if value.strip()]
+    validate_https_origins(origins)
     app = FastAPI(title="LibraVoice deployment readiness", docs_url=None, redoc_url=None, openapi_url=None)
 
-    app.add_middleware(CORSMiddleware, allow_origins=[public_origin], allow_methods=["GET"])
+    app.add_middleware(CORSMiddleware, allow_origins=origins, allow_methods=["GET"])
 
     @app.websocket("/ws/voice")
     async def published_voice(websocket: WebSocket):
-        if websocket.headers.get("origin") != public_origin:
+        if websocket.headers.get("origin") not in origins:
             await websocket.close(code=1008)
             return
         await run_voice(websocket, browser_voice_session)

@@ -11,6 +11,14 @@ from insights import CallInsights, IssueReview, SummaryJob
 from models import CallTranscript
 
 
+def validate_https_origins(origins):
+    for origin in origins:
+        url = urlsplit(origin)
+        if (url.scheme != "https" or not url.hostname or url.username is not None
+                or url.path or url.query or url.fragment or "*" in origin):
+            raise RuntimeError("CORS_ORIGINS requires exact HTTPS frontend origins.")
+
+
 def validate_config(origins):
     for key, default in (("MAX_CALL_SECONDS",600),("MAX_CONCURRENT_CALLS",4),("CHAT_REQUESTS_PER_MINUTE",20),("TRANSCRIPT_RETENTION_DAYS",30)):
         positive_setting(key,default)
@@ -21,10 +29,9 @@ def validate_config(origins):
             raise RuntimeError(f"Missing production setting: {key}")
     if not re.fullmatch(r"[0-9a-fA-F]{32}\$[0-9a-f]{128}", os.environ["ADMIN_PASSWORD_HASH"]):
         raise RuntimeError("Invalid administrator password hash format.")
-    if not origins or any(urlsplit(origin).scheme != "https" or not urlsplit(origin).hostname
-                          or urlsplit(origin).username is not None or urlsplit(origin).path
-                          or urlsplit(origin).query or urlsplit(origin).fragment or "*" in origin for origin in origins):
-        raise RuntimeError("CORS_ORIGINS requires exact HTTPS frontend origins.")
+    if not origins:
+        raise RuntimeError("CORS_ORIGINS requires at least one HTTPS frontend origin.")
+    validate_https_origins(origins)
 
 
 def purge_expired():

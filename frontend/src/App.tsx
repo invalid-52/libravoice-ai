@@ -15,7 +15,7 @@ import './library.css'
 
 const Voice = lazy(() => import('./components/VoiceAssistantPanel').then(m => ({ default: m.VoiceAssistantPanel })))
 const Analytics = lazy(() => import('./components/AnalyticsDashboard').then(m => ({ default: m.AnalyticsDashboard })))
-import { api, request, useResource, staffLinks } from './service'
+import { api, publicCatalogueOnly, request, useResource, staffLinks } from './service'
 import { Staff } from './components/Staff'
 const path = window.location.pathname.replace(/\/$/, '') || '/'
 type Book = Omit<typeof snapshot[number], 'copies'> & { copies?: typeof snapshot[number]['copies'] }
@@ -68,7 +68,7 @@ function Details({id,books}:{id:number;books:Book[]}) {
 }
 
 function PublishedVoice() {
-  const host = 'https://libravoice-api.onrender.com'
+  const host = import.meta.env.VITE_API_BASE_URL?.trim() || 'https://libravoice-api.onrender.com'
   const [state, setState] = useState<'checking'|'ready'|'missing'|'unreachable'>('checking')
   const [attempt, retry] = useState(0)
   useEffect(() => {
@@ -76,12 +76,12 @@ function PublishedVoice() {
     const timeout = window.setTimeout(() => controller.abort(), 75000)
     let mounted = true
     fetch(host + '/health', {signal:controller.signal}).then(async response => {
-      if (!response.ok) throw new Error()
       const health = await response.json()
+      if (!response.ok && !(response.status === 503 && health.status === 'awaiting_configuration')) throw new Error()
       if (mounted) setState(health.voice_enabled || health.gemini?.configured ? 'ready' : 'missing')
     }).catch(() => { if (mounted) setState('unreachable') })
     return () => { mounted = false; clearTimeout(timeout); controller.abort() }
-  }, [attempt])
+  }, [attempt, host])
   return <><p>Voice searches the published library catalogue. Availability can change after publication. Starting a call sends your microphone audio to Gemini for processing and transcription.</p>{state==='ready' ? <Voice apiBaseUrl={host}/> : <section className="service-panel"><AudioLines/><div><h2>Talk to LibraVoice</h2><p role="status">{state==='checking'?'Connecting to the voice service…':state==='missing'?'The library has not yet connected its Gemini voice credential.':'The voice service could not be reached.'}</p><div className="route-actions">{state!=='checking'&&<button onClick={()=>{setState('checking');retry(n=>n+1)}}>Check again</button>}<a href="/catalogue">Browse the catalogue</a></div></div></section>}</>
 }
 
@@ -125,6 +125,7 @@ export default function App() {
   else if(/^\/catalogue\/\d+$/.test(path)) content=<Details books={books} id={Number(path.split('/')[2])}/>
   else if(path==='/collections') content=<><h1>Branch collections</h1><div className="collection-grid">{branches.map(b=><a href={'/catalogue?branch='+b} key={b} style={{borderTopColor:branchColors[b]}}><span className="collection-code">{b}</span><h2>{branchNames[b]}</h2><p>{books.filter(book=>book.branch===b).length} titles <ArrowUpRight size={16}/></p></a>)}</div></>
   else if(path==='/assistant') content=<Assistant/>
+  else if(publicCatalogueOnly && (path.startsWith('/student/') || path.startsWith('/admin/'))) content=<section><h1>Institutional access is on hold</h1><p>The public catalogue and online book search are available.</p><a href="/catalogue">Search the catalogue</a></section>
   else if(path==='/student/activate') content=<AccountActivation/>
   else if(path.startsWith('/student/')) content=<StudentPortal path={path} books={books}/>
   else if(path==='/admin/login' || staffLinks.some(([url])=>path===url) || /^\/admin\/calls\/[^/]+$/.test(path)) content=<Admin books={books}/>
