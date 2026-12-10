@@ -1,0 +1,15 @@
+data.pdf
+**/*.pdf
+**/.env
+**/.env.*
+**/*.db
+**/*.sqlite*
+backups
+private
+imports
+backend
+tests
+.git
+.local-uv-cache
+**/node_modules
+**/dist
