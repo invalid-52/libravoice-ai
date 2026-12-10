@@ -63,6 +63,9 @@ async def verify_password(email, password):
 
 async def institutional_account(db, email, password):
     email = email.strip().lower()
+    if "@" not in email:
+        email = db.scalar(text("select email from libravoice_private.roster "
+            "where registration_number=:registration and active"), {"registration":email.upper()}) or ""
     if not email.endswith("@pvpsit.ac.in"):
         raise HTTPException(401, "Invalid institutional email or password.")
     user_id = await verify_password(email, password)
@@ -80,5 +83,6 @@ async def institutional_account(db, email, password):
     if not account or not account.is_active:
         db.rollback()
         raise HTTPException(403, "Institutional access is unavailable.")
+    account.must_change_password = False  # Verified individual Supabase password grant.
     db.commit()
     return account

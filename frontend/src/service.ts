@@ -3,7 +3,7 @@ export const staffLinks = [['/admin/overview','Overview'],['/admin/books','Catal
 export const studentLinks = [['/student/dashboard','Overview'],['/student/catalogue','Explore catalogue'],['/student/assistant','Chat & Voice AI'],['/student/reservations','My reservations'],['/student/suggestions','Suggestion Centre'],['/student/bookshelf','My bookshelf']]
 const configuredApi = import.meta.env.VITE_API_BASE_URL?.trim()
 export const publicCatalogueOnly = import.meta.env.VITE_PUBLIC_CATALOGUE_ONLY === 'true'
-export const api = publicCatalogueOnly ? '' : configuredApi === '/' ? window.location.origin :
+export const api = configuredApi === '/' ? window.location.origin :
   configuredApi?.replace(/\/+$/, '') || (import.meta.env.DEV ? window.location.origin : '')
 
 export function websocketUrl(base: string, path: string): string {

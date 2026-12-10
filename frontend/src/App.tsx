@@ -67,28 +67,10 @@ function Details({id,books}:{id:number;books:Book[]}) {
   {related.length>0&&<><h2>Related titles</h2><div className="related">{related.map(book=><a key={book.id} href={'/catalogue/'+book.id}>{book.title}<ArrowUpRight size={16}/></a>)}</div></>}</>
 }
 
-function PublishedVoice() {
-  const host = import.meta.env.VITE_API_BASE_URL?.trim() || 'https://libravoice-api.onrender.com'
-  const [state, setState] = useState<'checking'|'ready'|'missing'|'unreachable'>('checking')
-  const [attempt, retry] = useState(0)
-  useEffect(() => {
-    const controller = new AbortController()
-    const timeout = window.setTimeout(() => controller.abort(), 75000)
-    let mounted = true
-    fetch(host + '/health', {signal:controller.signal}).then(async response => {
-      const health = await response.json()
-      if (!response.ok && !(response.status === 503 && health.status === 'awaiting_configuration')) throw new Error()
-      if (mounted) setState(health.voice_enabled || health.gemini?.configured ? 'ready' : 'missing')
-    }).catch(() => { if (mounted) setState('unreachable') })
-    return () => { mounted = false; clearTimeout(timeout); controller.abort() }
-  }, [attempt, host])
-  return <><p>Voice searches the published library catalogue. Availability can change after publication. Starting a call sends your microphone audio to Gemini for processing and transcription.</p>{state==='ready' ? <Voice apiBaseUrl={host}/> : <section className="service-panel"><AudioLines/><div><h2>Talk to LibraVoice</h2><p role="status">{state==='checking'?'Connecting to the voice service…':state==='missing'?'The library has not yet connected its Gemini voice credential.':'The voice service could not be reached.'}</p><div className="route-actions">{state!=='checking'&&<button onClick={()=>{setState('checking');retry(n=>n+1)}}>Check again</button>}<a href="/catalogue">Browse the catalogue</a></div></div></section>}</>
-}
-
 function Assistant() {
   const selected=new URLSearchParams(location.search).get('title')
   const [mode,setMode]=useState<'chat'|'voice'>('chat')
-  return <><div className="assistant-stage"><div><h1>Ask the librarian</h1><p>Ask about a title, its availability, or where to find it.</p>{selected&&<p className="selected-title">{selected}</p>}<a href="/how-it-works">How voice assistance works →</a></div><AssistantArtwork/></div>{api ? <><div className="mode-tabs" role="tablist" aria-label="Assistant mode"><button type="button" aria-pressed={mode==='chat'} onClick={()=>setMode('chat')}><MessageSquare size={15}/> Chat mode</button><button type="button" aria-pressed={mode==='voice'} onClick={()=>setMode('voice')}><Mic size={15}/> Voice mode</button></div>{mode==='chat' ? <ChatAssistant initialPrompt={selected?'Where can I find '+selected+'?':''}/> : <Voice apiBaseUrl={api}/>}</> : <PublishedVoice/>}</>
+  return <><div className="assistant-stage"><div><h1>Ask the librarian</h1><p>Ask about a title, its availability, or where to find it.</p>{selected&&<p className="selected-title">{selected}</p>}<a href="/how-it-works">How voice assistance works →</a></div><AssistantArtwork/></div>{api ? <><div className="mode-tabs" role="group" aria-label="Assistant mode"><button type="button" aria-pressed={mode==='chat'} onClick={()=>setMode('chat')}><MessageSquare size={15}/> Chat mode</button><button type="button" aria-pressed={mode==='voice'} onClick={()=>setMode('voice')}><Mic size={15}/> Voice mode</button></div>{mode==='chat' ? <ChatAssistant initialPrompt={selected?'Where can I find '+selected+'?':''}/> : <><p>Starting a voice call sends microphone audio to the library’s voice service.</p><Voice apiBaseUrl={api}/></>}</> : <p role="status">The assistant is awaiting its backend connection.</p>}</>
 }
 
 function Admin({ books }: { books: Book[] }) {
@@ -103,14 +85,14 @@ function Admin({ books }: { books: Book[] }) {
     let active=true
     request<{role:string}>('/api/auth/session')
       .then(session=>{if(active){setStaffRole(session.role);authorize(true);setChecking(false)}})
-      .catch(()=>{if(active){authorize(false);setChecking(false);if(path!=='/admin/login') location.replace('/admin/login')}})
+      .catch(()=>{if(active){authorize(false);setChecking(false);if(path!=='/admin/login' && path!=='/librarian/login') location.replace('/admin/login')}})
     return ()=>{active=false}
   },[])
   if (allowed && staffRole === 'librarian' && !librarianPages.includes(path)) return <><h1>Librarian workspace</h1><a href="/admin/books">Manage the catalogue</a></>
   const totalCopies=books.reduce((s,b)=>s+b.total_copies,0)
   const availableCopies=books.reduce((s,b)=>s+b.available_copies,0)
-  return <><h1>Library administration</h1>{!api ? <section className="service-panel"><KeyRound/><div><h2>Staff workspace</h2><p>Production sign-in opens when the library database is connected. Explore the separate operations demo using fictional calls.</p><a className="action-pill" href="/demo">Open operations demo <ArrowUpRight size={16}/></a></div></section> : checking ? <p role="status">Verifying administrator session…</p> : allowed ? <><button onClick={async()=>{try {await request('/api/auth/logout',{method:'POST'});location.replace('/admin/login')} catch(e){report((e as Error).message)}}}>Sign out</button><div className="staff-workspace"><StaffNavigation path={path} links={staffRole === 'librarian' ? staffLinks.filter(([url])=>librarianPages.includes(url)) : staffLinks}/><div className="staff-body">{path==='/admin/overview'&&<div className="journey" style={{marginTop:0}}><section><h3>Catalogue</h3><p>{books.length} unique titles</p></section><section><h3>Physical inventory</h3><p>{availableCopies} available / {totalCopies} total copies</p></section><section><h3>Pending reservations</h3><p>{Array.isArray(pendingRes)?pendingRes.length:0} awaiting review</p></section><section><h3>Book suggestions</h3><p>{suggestionError || `${pendingSuggestions.length} awaiting review`}</p><a className="action-pill" href="/admin/suggestions">Review suggestions <ArrowUpRight size={16}/></a></section></div>}{['/admin/login','/admin/overview','/admin/analytics'].includes(path) ? <Analytics apiBaseUrl={api}/> : <Staff path={path}/>}</div></div></> :
-    <form onSubmit={async e=>{e.preventDefault();if(busy)return;setBusy(true);report('');try {await request('/api/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password,email:staffEmail || undefined})});location.replace(staffEmail ? '/admin/books' : '/admin/overview')}catch(e){report((e as Error).message)}finally{setBusy(false)}}}><label>Librarian email (leave blank for administrator)<input type="email" autoComplete="username" value={staffEmail} onChange={e=>setStaffEmail(e.target.value)}/></label><label>{staffEmail ? 'Librarian password' : 'Administrator password'}<input autoComplete="current-password" type="password" value={password} required onChange={e=>setPassword(e.target.value)}/></label><button disabled={busy}>{busy?'Signing in…':'Sign in'}</button></form>}<p role="alert">{error}</p></>
+  return <><h1>{path==='/librarian/login'?'Librarian sign-in':'Library administration'}</h1>{!api ? <section className="service-panel"><KeyRound/><div><h2>Staff workspace</h2><p>Production sign-in opens when the library database is connected. Explore the separate operations demo using fictional calls.</p><a className="action-pill" href="/demo">Open operations demo <ArrowUpRight size={16}/></a></div></section> : checking ? <p role="status">Verifying administrator session…</p> : allowed ? <><button onClick={async()=>{try {await request('/api/auth/logout',{method:'POST'});location.replace('/admin/login')} catch(e){report((e as Error).message)}}}>Sign out</button><div className="staff-workspace"><StaffNavigation path={path} links={staffRole === 'librarian' ? staffLinks.filter(([url])=>librarianPages.includes(url)) : staffLinks}/><div className="staff-body">{path==='/admin/overview'&&<div className="journey" style={{marginTop:0}}><section><h3>Catalogue</h3><p>{books.length} unique titles</p></section><section><h3>Physical inventory</h3><p>{availableCopies} available / {totalCopies} total copies</p></section><section><h3>Pending reservations</h3><p>{Array.isArray(pendingRes)?pendingRes.length:0} awaiting review</p></section><section><h3>Book suggestions</h3><p>{suggestionError || `${pendingSuggestions.length} awaiting review`}</p><a className="action-pill" href="/admin/suggestions">Review suggestions <ArrowUpRight size={16}/></a></section></div>}{['/admin/login','/admin/overview','/admin/analytics'].includes(path) ? <Analytics apiBaseUrl={api}/> : <Staff path={path}/>}</div></div></> :
+    <form onSubmit={async e=>{e.preventDefault();if(busy)return;setBusy(true);report('');try {await request('/api/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password,email:staffEmail || undefined})});location.replace(staffEmail ? '/admin/books' : '/admin/overview')}catch(e){report((e as Error).message)}finally{setBusy(false)}}}>{path==='/librarian/login' && <label>Institutional librarian email<input required type="email" autoComplete="username" value={staffEmail} onChange={e=>setStaffEmail(e.target.value)}/></label>}<label>{path==='/librarian/login' ? 'Librarian password' : 'Administrator password'}<input autoComplete="current-password" type="password" value={password} required onChange={e=>setPassword(e.target.value)}/></label><button disabled={busy}>{busy?'Signing in…':'Sign in'}</button></form>}<p role="alert">{error}</p></>
 }
 
 export default function App() {
@@ -125,10 +107,10 @@ export default function App() {
   else if(/^\/catalogue\/\d+$/.test(path)) content=<Details books={books} id={Number(path.split('/')[2])}/>
   else if(path==='/collections') content=<><h1>Branch collections</h1><div className="collection-grid">{branches.map(b=><a href={'/catalogue?branch='+b} key={b} style={{borderTopColor:branchColors[b]}}><span className="collection-code">{b}</span><h2>{branchNames[b]}</h2><p>{books.filter(book=>book.branch===b).length} titles <ArrowUpRight size={16}/></p></a>)}</div></>
   else if(path==='/assistant') content=<Assistant/>
-  else if(publicCatalogueOnly && (path.startsWith('/student/') || path.startsWith('/admin/'))) content=<section><h1>Institutional access is on hold</h1><p>The public catalogue and online book search are available.</p><a href="/catalogue">Search the catalogue</a></section>
+  else if(publicCatalogueOnly && path.startsWith('/student/') && !['/student/login','/student/activate'].includes(path)) content=<section><h1>Institutional access is on hold</h1><p>The public catalogue and online book search are available.</p><a href="/catalogue">Search the catalogue</a></section>
   else if(path==='/student/activate') content=<AccountActivation/>
   else if(path.startsWith('/student/')) content=<StudentPortal path={path} books={books}/>
-  else if(path==='/admin/login' || staffLinks.some(([url])=>path===url) || /^\/admin\/calls\/[^/]+$/.test(path)) content=<Admin books={books}/>
+  else if(path==='/librarian/login' || path==='/admin/login' || staffLinks.some(([url])=>path===url) || /^\/admin\/calls\/[^/]+$/.test(path)) content=<Admin books={books}/>
   else if(['/how-it-works','/about','/help'].includes(path)) content=<Guide page={path}/>
   else content=<><h1>Page not found</h1><a href="/">Return to the library</a></>
   return <div className="lv-app"><SiteNav/><main className={path.startsWith('/admin')?'workspace-page':''}>

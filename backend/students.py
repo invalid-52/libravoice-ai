@@ -156,7 +156,7 @@ def list_students(response: Response, db: Session = Depends(get_db)):
             "when u.id is null then 'eligible' when u.invited_at is null then 'needs_review' "
             "when u.banned_until > now() then 'disabled' when u.email_confirmed_at is null then 'invited' "
             "when r.auth_user_id is null then 'awaiting_first_login' else 'active' end as activation_status,"
-            "false as must_change_password, true as institutional from libravoice_private.roster r "
+            "coalesce(s.must_change_password,true) as must_change_password, true as institutional from libravoice_private.roster r "
             "left join auth.users u on lower(u.email)=r.email "
             "left join libravoice_private.student_accounts s on s.registration_number=r.registration_number "
             "order by r.registration_number")).mappings().all()

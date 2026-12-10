@@ -22,6 +22,22 @@ class RosterTests(unittest.TestCase):
 
 
 class InvitationTests(unittest.IsolatedAsyncioTestCase):
+    async def test_registration_login_requires_verified_email_password_grant(self):
+        from institutional_auth import institutional_account
+        db = MagicMock()
+        account = MagicMock(is_active=True, must_change_password=True)
+        db.scalar.side_effect = ["student@example.edu", None]
+        with patch("institutional_auth.verify_password", new_callable=AsyncMock) as grant:
+            with self.assertRaises(HTTPException):
+                await institutional_account(db,"test123","isolated-test-password")
+            grant.assert_not_awaited()
+        db.scalar.side_effect = ["test@pvpsit.ac.in", "TEST123", account]
+        with patch("institutional_auth.verify_password",new=AsyncMock(return_value="isolated-id")) as grant:
+            self.assertIs(await institutional_account(db,"test123","isolated-test-password"),account)
+            grant.assert_awaited_once_with("test@pvpsit.ac.in","isolated-test-password")
+            self.assertFalse(account.must_change_password)
+            db.commit.assert_called_once()
+
     async def test_librarian_login_role_suspension_and_expiration(self):
         from auth import Credentials, login, require_operator, require_admin, librarian_sessions
         from fastapi import Response
