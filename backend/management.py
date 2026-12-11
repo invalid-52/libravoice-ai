@@ -7,17 +7,28 @@ from insights import CallInsights, IssueReview
 from datetime import datetime, timezone, timedelta
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field, ConfigDict
-from sqlalchemy import String, Text, DateTime, select
+from sqlalchemy import String, Text, DateTime, select, func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, Mapped, mapped_column
 from agent_settings import AgentPreferences, AgentConfiguration, read_preferences
 from auth import require_admin, require_operator
 from database import Base, get_db
-from models import Book, BookCopy, LibraryInformation
+from models import Book, BookCopy, LibraryInformation, Loan, DemoReservation
 from seed import BRANCH_METADATA
 from library_service import get_book_details_in_db
 
 router = APIRouter(prefix="/api/admin", dependencies=[Depends(require_operator)])
+
+
+@router.get("/circulation-summary")
+def circulation_summary(db: Session = Depends(get_db)):
+    now = datetime.now(timezone.utc)
+    return {
+        "titles":db.scalar(select(func.count()).select_from(Book)),
+        "available":db.scalar(select(func.count()).select_from(BookCopy).where(BookCopy.availability_status=="AVAILABLE")),
+        "pending":db.scalar(select(func.count()).select_from(DemoReservation).where(DemoReservation.status=="PENDING")),
+        "issued":db.scalar(select(func.count()).select_from(Loan).where(Loan.returned_at.is_(None))),
+        "overdue":db.scalar(select(func.count()).select_from(Loan).where(Loan.returned_at.is_(None),Loan.due_at<now))}
 
 
 class AuditEntry(Base):

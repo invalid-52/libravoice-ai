@@ -62,6 +62,39 @@ class StaffAssignment(BaseModel):
     active: bool
 
 
+class StaffLinkRequest(BaseModel):
+    email: str = Field(min_length=5,max_length=254)
+    confirm: bool
+
+
+@router.post("/staff-access/password-link")
+def staff_password_link(payload: StaffLinkRequest, db: Session = Depends(get_db)):
+    if not payload.confirm or db.get_bind().dialect.name != "postgresql":
+        raise HTTPException(409,"Confirm delivery to the assigned staff member.")
+    email=payload.email.strip().lower()
+    member=db.execute(text("select u.email_confirmed_at from auth.users u join libravoice_private.staff_access s "
+        "on s.auth_user_id=u.id where lower(u.email)=:email and s.active and s.role='librarian' "
+        "and (u.banned_until is null or u.banned_until<=now())"),{"email":email}).mappings().first()
+    if member is None:
+        raise HTTPException(404,"Active librarian not found.")
+    url=os.getenv("SUPABASE_URL","").rstrip("/")
+    key=os.getenv("SUPABASE_PUBLISHABLE_KEY","")
+    redirect=os.getenv("STUDENT_ACTIVATION_REDIRECT","")
+    if (url!="https://sqcecsrcxmjyqdrsgbpm.supabase.co" or not key or
+            not any(origin.strip().startswith("https://") and redirect==origin.strip().rstrip("/")+"/student/activate"
+                    for origin in os.getenv("CORS_ORIGINS","").split(","))):
+        raise HTTPException(503,"Configure the institutional email callback.")
+    recovery = bool(member["email_confirmed_at"])
+    try:
+        sent=httpx.post(url+("/auth/v1/recover" if recovery else "/auth/v1/otp"),
+            headers={"apikey":key},params={"redirect_to":redirect},
+            json={"email":email} if recovery else {"email":email,"create_user":False},timeout=8)
+        sent.raise_for_status()
+    except httpx.HTTPError:
+        raise HTTPException(503,"The identity provider did not confirm the email request.") from None
+    return {"requested":True}
+
+
 @router.get("/staff-access")
 def staff_accounts(response: Response, db: Session = Depends(get_db)):
     response.headers["Cache-Control"]="no-store"
@@ -107,11 +140,13 @@ def issue_activation_code(registration: str, check: IdentityCheck, response: Res
     result = db.execute(text("insert into libravoice_private.in_person_activation "
         "(registration_number,token_digest,expires_at) select r.registration_number,:digest,now()+interval '15 minutes' "
         "from libravoice_private.roster r join libravoice_private.student_accounts s using(registration_number) "
-        "where r.registration_number=:roll and r.active and s.is_active and r.auth_user_id is not null "
+        "join auth.users u on u.id=r.auth_user_id and lower(u.email)=r.email "
+        "where r.registration_number=:roll and r.active and s.is_active and u.email_confirmed_at is null "
+        "and (u.banned_until is null or u.banned_until<=now()) "
         "on conflict(registration_number) do update set token_digest=excluded.token_digest, "
         "expires_at=excluded.expires_at,issued_at=now()"), {"roll":registration,"digest":hashlib.sha256(code.encode()).hexdigest()})
     if not result.rowcount:
-        raise HTTPException(409, "A provisioned, active identity is required.")
+        raise HTTPException(409, "Desk codes require an active identity with an unverified email. Verified accounts use email recovery.")
     db.commit()
     response.headers["Cache-Control"]="no-store"
     return {"code":code,"expires_in_minutes":15}

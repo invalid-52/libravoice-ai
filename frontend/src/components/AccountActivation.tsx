@@ -6,8 +6,11 @@ export function AccountActivation() {
   const [code, setCode] = useState('')
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
+  const [completed,setCompleted] = useState(false)
   const [token] = useState(() => new URLSearchParams(location.hash.slice(1)).get('access_token'))
   useEffect(() => { history.replaceState(null, '', location.pathname) }, [])
+  if (completed) return <section><h1>Password set</h1><p>Sign in with your institutional account.</p>
+    <a href="/student/login">Student login</a>{' · '}<a href="/librarian/login">Librarian login</a></section>
   return <><h1>Set your institutional password</h1>
     <form onSubmit={async event => {
       event.preventDefault()
@@ -26,7 +29,7 @@ export function AccountActivation() {
           headers:{Authorization:'Bearer '+token, apikey:key, 'Content-Type':'application/json'},
           body:JSON.stringify({password})})
         if (!result.ok) throw new Error('Password update failed. Check the link expiry and password requirements.')
-        location.replace('/student/login')
+        setCompleted(true)
       } catch (error) { setMessage((error as Error).message) }
       finally { setBusy(false) }
     }}>

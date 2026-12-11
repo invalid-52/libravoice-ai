@@ -65,6 +65,14 @@ function Branches(){
   return <><h2>Academic branches</h2><p>{error}</p>{data.map(b=><p key={b.branch} className="row"><a href={'/catalogue?branch='+b.branch}>{b.branch_name}</a> · {b.book_count} titles · {b.available_copies} available copies</p>)}</>
 }
 
+export function CirculationSummary(){
+  const {data,error}=useResource<{titles:number;available:number;pending:number;issued:number;overdue:number}|null>('/api/admin/circulation-summary',null)
+  return <section><h2>Circulation summary</h2>{error ? <p role="alert">{error}</p> : data ?
+    <dl><dt>Titles</dt><dd>{data.titles}</dd><dt>Available copies</dt><dd>{data.available}</dd>
+      <dt>Pending reservations</dt><dd>{data.pending}</dd><dt>Open loans</dt><dd>{data.issued}</dd>
+      <dt>Overdue loans</dt><dd>{data.overdue}</dd></dl> : <p role="status">Loading circulation totals…</p>}</section>
+}
+
 function Reservations(){
   const [rev,refresh]=useState(0),[statusFilter,setStatus]=useState('ALL'),[q,setQ]=useState(''),[msg,report]=useState('')
   const {data,error}=useResource<{reservation_id:string;student_id:string;book_title:string;status:string;accession_number:string|null;requested_at:string}[]>(`/api/admin/reservations?status=${statusFilter}&q=${encodeURIComponent(q)}&r=${rev}`,[])
@@ -76,15 +84,18 @@ function Reservations(){
       refresh(n=>n+1)
     }catch(e){report((e as Error).message)}
   }
-  async function circulate(id: string, action: 'issue'|'return', due?: string) {
+  async function circulate(id: string, action: 'issue'|'return'|'renew', due?: string) {
     try {
       await write('/api/admin/reservations/'+id+'/circulate', 'POST', {action, due_at: due ? new Date(due).toISOString() : null})
       refresh(n=>n+1)
-      report(action==='issue' ? 'Copy issued.' : 'Return recorded.')
+      report(action==='issue' ? 'Copy issued.' : action==='renew' ? 'Loan renewed.' : 'Return recorded.')
     } catch (error) {report((error as Error).message)}
   }
   return <><h2>Reservations and circulation</h2><div className="filters"><input aria-label="Search reservations" placeholder="Search reservation ID, student, or book…" value={q} onChange={e=>setQ(e.target.value)}/><select aria-label="Status filter" value={statusFilter} onChange={e=>setStatus(e.target.value)}><option value="ALL">All statuses</option><option value="PENDING">PENDING</option><option value="CONFIRMED">CONFIRMED</option><option value="CANCELLED">CANCELLED</option><option>ISSUED</option><option>RETURNED</option></select></div><p role="alert">{error}</p><p role="status">{msg}</p>{!data.length&&<p>No reservations found.</p>}{data.map(r=><div className="row" key={r.reservation_id} style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:12,flexWrap:'wrap'}}><div><strong>{r.reservation_id}</strong> · {r.book_title} · Student: <code>{r.student_id}</code> · <strong>{r.status}</strong>{r.accession_number?` · Copy: ${r.accession_number}`:''}<br/><small>{stamp(r.requested_at)}</small></div>{r.status==='CONFIRMED' && <form onSubmit={e=>{e.preventDefault();void circulate(r.reservation_id,'issue',String(new FormData(e.currentTarget).get('due')))}}><label>Return deadline<input type="datetime-local" name="due" required/></label><button>Issue copy</button></form>}
-      {r.status==='ISSUED' && <button onClick={()=>void circulate(r.reservation_id,'return')}>Record return</button>}
+      {r.status==='ISSUED' && <><form onSubmit={e=>{
+        e.preventDefault();void circulate(r.reservation_id,'renew',String(new FormData(e.currentTarget).get('due')))
+      }}><label>New return deadline<input name="due" type="datetime-local" required/></label><button>Renew loan</button></form>
+        <button onClick={()=>void circulate(r.reservation_id,'return')}>Record return</button></>}
       {r.status==='PENDING'&&<div style={{display:'flex',gap:8}}><button type="button" onClick={()=>void decide(r.reservation_id,true)}>Approve &amp; assign copy</button><button type="button" onClick={()=>void decide(r.reservation_id,false)}>Reject</button></div>}</div>)}</>
 }
 

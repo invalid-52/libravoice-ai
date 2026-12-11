@@ -71,7 +71,7 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as work:
                 field.fill(student_password)
                 assert "#" not in page.url
                 page.get_by_role("button",name="Set password").click()
-                page.wait_for_url("**/student/login")
+                expect(page.get_by_role("heading",name="Password set")).to_be_visible()
                 assert updates == [True]
                 page.unroute("**/auth/v1/user", simulate_auth)
             page.goto(site+"/admin/books")
@@ -164,7 +164,8 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as work:
                 # Production screenshots are captured by public_release.py against the 48-title catalogue.
                 if width<=768:
                     page.get_by_role("button",name="Open menu").click()
-                    page.get_by_role("link",name="Staff sign-in").wait_for()
+                    page.get_by_role("link",name="Librarian login").wait_for()
+                    page.get_by_role("link",name="Admin login").wait_for()
                     page.keyboard.press("Escape")
                 page.goto(site+"/demo")
                 page.get_by_role("button",name="Simulate example call").click()

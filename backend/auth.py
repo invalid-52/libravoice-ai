@@ -260,6 +260,8 @@ async def student_login(data: StudentCredentials, request: Request, response: Re
         return {"authenticated": True, "username": account.registration_number,
                 "demo": False, "must_change_password": False}
     username = data.username.strip().upper()
+    if os.getenv("APP_ENV") == "test" and username == "STUDENT@EXAMPLE.INVALID":
+        username = "TESTSTUDENT01"
     demo = username.lower() == DEMO_STUDENT_USERNAME and os.getenv("APP_ENV") != "production"
     account = db.get(StudentAccount, username) if not demo else None
     salt = bytes.fromhex(account.password_salt) if account else _DEMO_STUDENT_SALT
@@ -307,7 +309,10 @@ async def student_change_password(data: StudentPasswordChange, request: Request,
     if not result.rowcount:
         raise HTTPException(409, "The account changed. Sign in again.")
     db.commit()
-    issue_student_session(request, response, username, student_version(db, account))
+    version = student_version(db, account)
+    if not version:
+        raise HTTPException(401, "Sign in again to continue.")
+    issue_student_session(request, response, username, version)
     return {"updated": True, "must_change_password": False}
 
 

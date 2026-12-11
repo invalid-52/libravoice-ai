@@ -69,7 +69,14 @@ export function StudentManagement() {
       </form>
       {staffError && <p role="alert">{staffError}</p>}
       {staff.map(member=><p key={member.email}>{member.email} · {member.verified?'Email verified':'Awaiting email verification'} · {member.active?'Enabled':'Suspended'}{' '}
-        <button disabled={busy} onClick={()=>void assignStaff(member.email,!member.active)}>{member.active?'Suspend':'Reactivate'}</button></p>)}
+        <button disabled={busy} onClick={()=>void assignStaff(member.email,!member.active)}>{member.active?'Suspend':'Reactivate'}</button>
+        {member.active && <button disabled={busy} onClick={async()=>{
+          if(!window.confirm('Send a password setup or recovery link to '+member.email+'?')) return
+          setBusy(true)
+          try {await request('/api/admin/students/staff-access/password-link',{method:'POST',headers:{'Content-Type':'application/json'},
+            body:JSON.stringify({email:member.email,confirm:true})});setMessage('Password email requested.')}
+          catch(e){setMessage((e as Error).message)} finally{setBusy(false)}
+        }}>Send password link</button>}</p>)}
     </details>
     {students.some(s=>s.institutional) && <section aria-label="Account preparation">
       <p>{students.length} roster members · {students.filter(s=>s.activation_status==='pending_verification').length} awaiting verification · {students.filter(s=>['active','active_in_person'].includes(s.activation_status || '')).length} activated · {students.filter(s=>!s.is_active).length} disabled</p>

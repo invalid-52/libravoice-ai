@@ -162,6 +162,11 @@ class LibraryTests(unittest.TestCase):
         self.assertEqual(student.post(route+"/circulate", json=issue).status_code, 401)
         self.assertEqual(admin.post(route+"/circulate", json=issue).json()["status"], "ISSUED")
         self.assertEqual(admin.post(route+"/circulate", json=issue).status_code, 409)
+        from datetime import datetime, timedelta
+        later=(datetime.fromisoformat(issue["due_at"].replace("Z","+00:00"))+timedelta(days=7)).isoformat()
+        self.assertEqual(admin.post(route+"/circulate",json={"action":"renew","due_at":issue["due_at"]}).status_code,422)
+        self.assertEqual(admin.post(route+"/circulate",json={"action":"renew","due_at":later}).status_code,200)
+        self.assertEqual(admin.get("/api/admin/circulation-summary").json()["issued"],1)
         self.assertEqual(other.get("/api/student/reservations").json(), [])
         self.assertTrue(student.get("/api/student/reservations").json()[0]["due_at"])
         self.assertEqual(admin.post(route+"/circulate", json={"action":"return"}).json()["status"], "RETURNED")

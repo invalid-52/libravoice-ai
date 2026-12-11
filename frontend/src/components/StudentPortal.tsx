@@ -444,6 +444,11 @@ function StudentCatalogueView({ books, registered }: { books: BookItem[]; regist
 }
 
 function StudentReservationsView() {
+  const [now,setNow]=useState(Date.now)
+  useEffect(()=>{
+    const clock=window.setInterval(()=>setNow(Date.now()),60_000)
+    return ()=>window.clearInterval(clock)
+  },[])
   const [refresh, setRefresh] = useState(0)
   const { data: reservations, error } = useResource<ReservationItem[]>(
     `/api/student/reservations?r=${refresh}`,
@@ -489,7 +494,7 @@ function StudentReservationsView() {
           >
             <div>
               <strong>{r.book_title}</strong> ({r.reservation_id}) ·{' '}
-              <strong>{r.status}</strong>{r.due_at && !r.returned_at && <span> · Due {new Date(r.due_at).toLocaleString()}</span>}
+              <strong>{r.status}</strong>{r.due_at && !r.returned_at && <span> · {new Date(r.due_at).getTime()<now?'Overdue since':'Due'} {new Date(r.due_at).toLocaleString()}</span>}
               <br />
               <small>
                 Requested {new Date(r.requested_at).toLocaleString()}

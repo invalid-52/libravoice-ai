@@ -29,7 +29,7 @@ admin_res_router = APIRouter(prefix="/api/admin", tags=["Librarian Reservations"
 
 
 class CirculationUpdate(BaseModel):
-    action: Literal["issue", "return"]
+    action: Literal["issue", "return", "renew"]
     due_at: AwareDatetime | None = None
 
 
@@ -51,9 +51,17 @@ def circulate(reservation_id: str, payload: CirculationUpdate, db: Session = Dep
     else:
         if reservation.status != "ISSUED" or not copy or copy.availability_status != "ISSUED" or not reservation.loan:
             raise HTTPException(409, "An issued loan is required.")
-        reservation.loan.returned_at = now
-        reservation.status = "RETURNED"
-        copy.availability_status = "AVAILABLE"
+        if payload.action == "renew":
+            previous = reservation.loan.due_at
+            if previous.tzinfo is None:
+                previous = previous.replace(tzinfo=timezone.utc)
+            if payload.due_at is None or payload.due_at <= max(previous,now):
+                raise HTTPException(422,"The renewal deadline must extend the current due date.")
+            reservation.loan.due_at = payload.due_at
+        else:
+            reservation.loan.returned_at = now
+            reservation.status = "RETURNED"
+            copy.availability_status = "AVAILABLE"
     reservation.updated_at = now
     db.commit()
     return {"status": reservation.status}
