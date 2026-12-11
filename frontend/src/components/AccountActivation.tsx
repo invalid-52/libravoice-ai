@@ -7,8 +7,17 @@ export function AccountActivation() {
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
   const [completed,setCompleted] = useState(false)
-  const [token] = useState(() => new URLSearchParams(location.hash.slice(1)).get('access_token'))
-  useEffect(() => { history.replaceState(null, '', location.pathname) }, [])
+  const [token,setToken] = useState(() => new URLSearchParams(location.hash.slice(1)).get('access_token'))
+  useEffect(() => {
+    const readNextLink=()=>{
+      setToken(new URLSearchParams(location.hash.slice(1)).get('access_token'))
+      setPassword('');setCode('');setMessage('');setCompleted(false)
+      history.replaceState(null,'',location.pathname)
+    }
+    history.replaceState(null,'',location.pathname)
+    window.addEventListener('hashchange',readNextLink)
+    return ()=>window.removeEventListener('hashchange',readNextLink)
+  },[])
   if (completed) return <section><h1>Password set</h1><p>Sign in with your institutional account.</p>
     <a href="/student/login">Student login</a>{' · '}<a href="/librarian/login">Librarian login</a></section>
   return <><h1>Set your institutional password</h1>
