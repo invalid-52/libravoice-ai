@@ -23,7 +23,7 @@ async def request_password_recovery(db, email):
         "join auth.users u on lower(u.email)=r.email left join libravoice_private.student_accounts s "
         "on s.registration_number=r.registration_number where r.email=:email and r.active "
         "and (r.auth_user_id is null or r.auth_user_id=u.id) and coalesce(s.is_active,true) "
-        "and u.invited_at is not null and u.email_confirmed_at is not null "
+        "and (u.invited_at is not null or u.raw_app_meta_data->>'libravoice_provisioning'='roster_v1') and u.email_confirmed_at is not null "
         "and (u.banned_until is null or u.banned_until<=now()))"), {"email":email})
     if eligible:
         try:
@@ -35,7 +35,7 @@ async def request_password_recovery(db, email):
     return {"message":"If the account is eligible, check the institutional inbox for a recovery link."}
 
 
-async def verify_password(email, password):
+async def verify_password(email, password, *, staff=False):
     if len(password) < 12:
         raise HTTPException(401, "An individual institutional password of at least 12 characters is required.")
     url = os.getenv("SUPABASE_URL", "").rstrip("/")
@@ -55,7 +55,8 @@ async def verify_password(email, password):
     except (httpx.HTTPError, ValueError, KeyError, TypeError):
         raise HTTPException(503, "Institutional sign-in is unavailable.") from None
     if not (isinstance(user, dict) and isinstance(user.get("id"), str) and user["id"]
-            and user.get("email_confirmed_at") and user.get("invited_at")
+            and user.get("email_confirmed_at") and (staff or user.get("invited_at") or
+                (user.get("app_metadata") or {}).get("libravoice_provisioning") == "roster_v1")
             and isinstance(user.get("email"), str) and user["email"].casefold() == email):
         raise HTTPException(403, "An activated institutional invitation is required.")
     return user["id"]
@@ -68,6 +69,17 @@ async def institutional_account(db, email, password):
             "where registration_number=:registration and active"), {"registration":email.upper()}) or ""
     if not email.endswith("@pvpsit.ac.in"):
         raise HTTPException(401, "Invalid institutional email or password.")
+    local = db.scalar(select(StudentAccount).from_statement(text("select s.* from libravoice_private.roster r "
+        "join libravoice_private.student_accounts s using(registration_number) "
+        "join libravoice_private.in_person_activation a using(registration_number) "
+        "join auth.users u on u.id=r.auth_user_id and lower(u.email)=r.email "
+        "where r.email=:email and r.active and s.is_active and a.activated_at is not null "
+        "and u.email_confirmed_at is null and (u.banned_until is null or u.banned_until<=now())")).params(email=email))
+    if local:
+        from auth import hash_password
+        if len(password)<12 or not secrets.compare_digest(hash_password(password,bytes.fromhex(local.password_salt)),local.password_hash):
+            raise HTTPException(401,"Invalid institutional login.")
+        return local
     user_id = await verify_password(email, password)
     registration = db.scalar(text("update libravoice_private.roster set auth_user_id=:uid "
                                   "where email=:email and active and "

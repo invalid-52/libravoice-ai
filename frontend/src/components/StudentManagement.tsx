@@ -20,8 +20,17 @@ export function StudentManagement() {
   const [revision, setRevision] = useState(0)
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
+  const [issuedCode,setIssuedCode] = useState('')
   const [temporary, setTemporary] = useState<{ registration: string; password: string }>()
   const { data: students, error } = useResource<Student[]>(`/api/admin/students?refresh=${revision}`, [])
+  const {data:staff,error:staffError}=useResource<{email:string;active:boolean;verified:boolean}[]>(`/api/admin/students/staff-access?refresh=${revision}`,[])
+  async function assignStaff(email:string,active:boolean) {
+    if(!window.confirm((active?'Assign librarian access to ':'Suspend librarian access for ')+email+'?')) return
+    setBusy(true)
+    try {await request('/api/admin/students/staff-access',{method:'PUT',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({email,active})});setRevision(n=>n+1);setMessage('Staff access updated.')}
+    catch(e){setMessage((e as Error).message)} finally{setBusy(false)}
+  }
 
   async function manage(student: Student, reset: boolean) {
     if (busy) return
@@ -53,6 +62,26 @@ export function StudentManagement() {
 
   return <>
     <h2>Student accounts</h2>
+    <details><summary>Manage librarian accounts</summary>
+      <form onSubmit={event=>{event.preventDefault();void assignStaff(String(new FormData(event.currentTarget).get('email')),true)}}>
+        <label>Authorized institutional staff email<input name="email" type="email" required maxLength={254}/></label>
+        <button disabled={busy}>Assign librarian role</button>
+      </form>
+      {staffError && <p role="alert">{staffError}</p>}
+      {staff.map(member=><p key={member.email}>{member.email} · {member.verified?'Email verified':'Awaiting email verification'} · {member.active?'Enabled':'Suspended'}{' '}
+        <button disabled={busy} onClick={()=>void assignStaff(member.email,!member.active)}>{member.active?'Suspend':'Reactivate'}</button></p>)}
+    </details>
+    {students.some(s=>s.institutional) && <section aria-label="Account preparation">
+      <p>{students.length} roster members · {students.filter(s=>s.activation_status==='pending_verification').length} awaiting verification · {students.filter(s=>['active','active_in_person'].includes(s.activation_status || '')).length} activated · {students.filter(s=>!s.is_active).length} disabled</p>
+      <button disabled={busy} onClick={async()=>{
+        setBusy(true)
+        try {const r=await request<{linked:number}>('/api/admin/students/provision-identities',{method:'POST'})
+          setMessage(r.linked+' identities linked. No invitations sent.');setRevision(n=>n+1)}
+        catch(e){setMessage((e as Error).message)} finally{setBusy(false)}
+      }}>Prepare next five identities</button>
+    </section>}
+    {issuedCode && <section><p>Give this code privately to the student at the desk. It expires in 15 minutes.</p>
+      <code>{issuedCode}</code> <button onClick={()=>setIssuedCode('')}>Hide code</button></section>}
     <form onSubmit={async event => {
       event.preventDefault()
       if (!file || busy) return
@@ -104,6 +133,13 @@ export function StudentManagement() {
       </span>{' '}
       {student.must_change_password && <span className="suggestion-status">Password change required</span>}
       <div className="route-actions">
+        {student.institutional && student.is_active && <button disabled={busy} onClick={async()=>{
+          if(!window.confirm('I have checked institutional photo ID in person and matched it to '+student.registration_number+'. Issue a one-use activation or reset code?')) return
+          setBusy(true);setIssuedCode('')
+          try {const r=await request<{code:string}>('/api/admin/students/'+encodeURIComponent(student.registration_number)+'/activation-code',{
+            method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({verified_in_person:true})});setIssuedCode(r.code)}
+          catch(e){setMessage((e as Error).message)} finally{setBusy(false)}
+        }}>Issue in-person code</button>}
         <button disabled={busy} onClick={() => void manage(student, false)}>{student.is_active ? 'Disable' : 'Enable'}</button>
         {student.institutional ? <button disabled={busy || !student.is_active} onClick={async () => {
           setBusy(true)

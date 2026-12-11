@@ -1,18 +1,24 @@
 import { useEffect, useState } from 'react'
+import { request } from '../service'
 
 export function AccountActivation() {
   const [password, setPassword] = useState('')
+  const [code, setCode] = useState('')
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
   const [token] = useState(() => new URLSearchParams(location.hash.slice(1)).get('access_token'))
   useEffect(() => { history.replaceState(null, '', location.pathname) }, [])
-  if (!token) return <><h1>Activation link unavailable</h1>
-    <p>Open the most recent invitation or recovery email from the library.</p></>
   return <><h1>Set your institutional password</h1>
     <form onSubmit={async event => {
       event.preventDefault()
       setBusy(true)
       try {
+        if (!token) {
+          await request('/api/auth/student/activate-in-person', {method:'POST',
+            headers:{'Content-Type':'application/json'},body:JSON.stringify({code:code.trim(),password})})
+          location.replace('/student/login')
+          return
+        }
         const url = import.meta.env.VITE_SUPABASE_URL
         const key = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY
         if (!url || !key) throw new Error('Institutional activation is awaiting configuration.')
@@ -24,6 +30,8 @@ export function AccountActivation() {
       } catch (error) { setMessage((error as Error).message) }
       finally { setBusy(false) }
     }}>
+      {!token && <label>One-time code from the library desk<input required type="password" autoComplete="off"
+        value={code} onChange={event=>setCode(event.target.value)} minLength={40} maxLength={128}/></label>}
       <label>New password<input type="password" autoComplete="new-password" minLength={12}
         maxLength={256} required value={password} onChange={event => setPassword(event.target.value)}/></label>
       <button disabled={busy}>Set password</button>

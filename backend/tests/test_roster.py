@@ -22,6 +22,42 @@ class RosterTests(unittest.TestCase):
 
 
 class InvitationTests(unittest.IsolatedAsyncioTestCase):
+    def test_desk_code_requires_attestation_and_stores_only_digest(self):
+        import hashlib
+        from fastapi import Response
+        from students import IdentityCheck, issue_activation_code
+        db = MagicMock()
+        db.get_bind.return_value.dialect.name = "postgresql"
+        with self.assertRaises(HTTPException):
+            issue_activation_code("TEST",IdentityCheck(verified_in_person=False),Response(),db)
+        db.execute.assert_not_called()
+        response = Response()
+        code = issue_activation_code("TEST",IdentityCheck(verified_in_person=True),response,db)["code"]
+        self.assertEqual(db.execute.call_args.args[1]["digest"],hashlib.sha256(code.encode()).hexdigest())
+        self.assertEqual(response.headers["cache-control"],"no-store")
+
+    def test_consumed_code_cannot_set_another_password(self):
+        from auth import CodeRedemption, redeem_activation
+        db = MagicMock()
+        db.get_bind.return_value.dialect.name = "postgresql"
+        db.scalar.side_effect = ["TEST", None]
+        data=CodeRedemption(code="a"*43,password="isolated-new-password")
+        self.assertTrue(redeem_activation(data,db)["activated"])
+        with self.assertRaises(HTTPException): redeem_activation(data,db)
+        db.commit.assert_called_once()
+
+    def test_provision_retry_reuses_server_marked_identity(self):
+        from students import provision_identities
+        db=MagicMock()
+        db.get_bind.return_value.dialect.name="postgresql"
+        db.execute.return_value.mappings.return_value.first.side_effect=[
+            {"registration_number":"TEST","email":"test@example.invalid"},
+            {"id":"isolated-id","source":"roster_v1"},None]
+        with patch.dict("os.environ",SUPABASE_URL="https://sqcecsrcxmjyqdrsgbpm.supabase.co",SUPABASE_SERVICE_ROLE_KEY="test"),patch("students.httpx.Client") as client:
+            self.assertEqual(provision_identities(db),{"linked":1})
+            client.return_value.__enter__.return_value.post.assert_not_called()
+        db.commit.assert_called_once()
+
     async def test_registration_login_requires_verified_email_password_grant(self):
         from institutional_auth import institutional_account
         db = MagicMock()
@@ -31,7 +67,7 @@ class InvitationTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(HTTPException):
                 await institutional_account(db,"test123","isolated-test-password")
             grant.assert_not_awaited()
-        db.scalar.side_effect = ["test@pvpsit.ac.in", "TEST123", account]
+        db.scalar.side_effect = ["test@pvpsit.ac.in", None, "TEST123", account]
         with patch("institutional_auth.verify_password",new=AsyncMock(return_value="isolated-id")) as grant:
             self.assertIs(await institutional_account(db,"test123","isolated-test-password"),account)
             grant.assert_awaited_once_with("test@pvpsit.ac.in","isolated-test-password")

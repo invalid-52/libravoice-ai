@@ -52,9 +52,10 @@ export function StudentPortal({ path, books }: { path: string; books: BookItem[]
   useEffect(() => {
     if (!api) return
     let active = true
-    request<{ authenticated: boolean; username: string; must_change_password?: boolean }>('/api/auth/student/session')
+    request<{ authenticated: boolean; role?: string; username: string; must_change_password?: boolean }>('/api/auth/student/session')
       .then((session) => {
         if (!active) return
+        if (!session.authenticated || (import.meta.env.PROD && session.role !== 'student')) throw new Error('Verified student session required.')
         setAllowed(true)
         setMustChange(Boolean(session.must_change_password))
         setUsername(session.username)
@@ -171,6 +172,7 @@ export function StudentPortal({ path, books }: { path: string; books: BookItem[]
           }}>Forgot password?</button>
         </form>
         <p role="status">{recoveryMessage}</p>
+        <a href="/student/activate">Activate with a library desk code</a>
         {error && <p role="alert">{error}</p>}
       </>
     )
